@@ -90,6 +90,11 @@ def glossary_styles():
 from glossary.utils import get_terms_pattern
 
 
+# HTML 태그 하나. 괄호로 묶어 split 하면 홀수 번째가 태그가 된다.
+# "a < b" 같은 부등호는 태그로 보지 않는다
+HTML_TAG_RE = re.compile(r'(</?[a-zA-Z][^>]*>|<!--.*?-->)', re.DOTALL)
+
+
 @register.filter(name='autolink_terms')
 def autolink_terms(content, subject_name=None):
     """
@@ -117,12 +122,13 @@ def autolink_terms(content, subject_name=None):
                     f'title="용어: {word}">{word}</a>')
         return word
         
-    # 이미 링크된 태그 내부나 HTML 속성 등을 제외하고 텍스트만 치환하도록 복잡하게 짜는 대신,
-    # 여기서는 마크다운 변환 전의 Plain Text라고 가정하고 단순 치환.
-    # 만약 HTML이 섞여있다면 BeautifulSoup 등을 써야 하지만 성능 이슈가 있음.
-    # 현재는 Markdown 필터 적용 전에 이 필터를 적용할 것이므로 텍스트 상태임.
-    
-    return mark_safe(pattern.sub(replace_func, content))
+    # 본문에 HTML이 섞여 있으므로 태그 바깥 글자만 바꾼다.
+    # 통째로 바꾸면 속성 속 글자(_nghost-... 의 host)에도 링크가 끼어들어
+    # 태그가 깨지고 속성이 화면에 글자로 나온다
+    parts = HTML_TAG_RE.split(str(content))
+    for i in range(0, len(parts), 2):
+        parts[i] = pattern.sub(replace_func, parts[i])
+    return mark_safe(''.join(parts))
 
 
 @register.simple_tag
@@ -171,6 +177,9 @@ def get_relevant_terms(content, subject_name=None):
     if not pattern:
         return []
         
+    # 태그 속성에 든 글자를 용어로 잘못 잡지 않게 태그를 뺀다
+    search_text = HTML_TAG_RE.sub(' ', search_text)
+
     found_terms = []
     found_term_ids = set()
     
