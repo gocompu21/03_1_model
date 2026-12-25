@@ -212,9 +212,10 @@ def choice_note(value, subject=None):
 # 설명 안의 사진 표시: [[사진:파일명|이름|찍은 사람, 사용 조건|출처 주소]]
 # 파일은 media/questions/choice_notes/ 에 둔다. 태그를 그대로 허용하지 않으려고
 # 정해진 꼴만 받아 여기서 직접 그린다. 꼴이 어긋나면 글자로 남는다
+# 우리 사이트 사진은 출처 없이 [[사진:파일명|이름]] 으로 적는다
 NOTE_PHOTO_RE = re.compile(
-    r"\s*\[\[사진:([A-Za-z0-9_-]+\.(?:jpg|png))\|([^|\]]+)\|([^|\]]+)"
-    r"\|(https://commons\.wikimedia\.org/[^|\]\s]+)\]\]"
+    r"\s*\[\[사진:([A-Za-z0-9_-]+\.(?:jpg|png))\|([^|\]]+)"
+    r"(?:\|([^|\]]+)\|(https://commons\.wikimedia\.org/[^|\]\s]+))?\]\]"
 )
 
 # 사진 줄 밑에 폭 넓게 놓는 도식: [[도식:파일명|이름]]
@@ -240,9 +241,17 @@ def _note_photos(value):
         '<img loading="lazy" src="%squestions/choice_notes/%s" alt="" '
         'onclick="(window.openLightbox||window.openModal||window.open)(this.src)" '
         'style="display:block;height:110px;width:auto;border-radius:6px;cursor:zoom-in;">'
-        '%s<br><a href="%s" target="_blank" rel="noopener" '
-        'style="color:#8a8a8a;font-size:0.72rem;text-decoration:none;">%s</a></span>'
-        % (settings.MEDIA_URL, name, escape(title), escape(url), escape(credit))
+        '%s%s</span>'
+        % (
+            settings.MEDIA_URL,
+            name,
+            escape(title),
+            '<br><a href="%s" target="_blank" rel="noopener" '
+            'style="color:#8a8a8a;font-size:0.72rem;text-decoration:none;">%s</a>'
+            % (escape(url), escape(credit))
+            if url
+            else "",
+        )
         for name, title, credit, url in found
     )
     items += "".join(
