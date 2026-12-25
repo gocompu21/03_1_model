@@ -215,7 +215,7 @@ def choice_note(value, subject=None):
 # 우리 사이트 사진은 출처 없이 [[사진:파일명|이름]] 으로 적는다
 NOTE_PHOTO_RE = re.compile(
     r"\s*\[\[사진:([A-Za-z0-9_-]+\.(?:jpg|png))\|([^|\]]+)"
-    r"(?:\|([^|\]]+)\|(https://commons\.wikimedia\.org/[^|\]\s]+))?\]\]"
+    r"(?:\|([^|\]]+)\|(https://(?:commons\.wikimedia|www\.inaturalist)\.org/[^|\]\s]+))?\]\]"
 )
 
 # 사진 줄 밑에 폭 넓게 놓는 도식: [[도식:파일명|이름]]
