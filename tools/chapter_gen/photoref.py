@@ -1,22 +1,32 @@
-# 목차 이름과 같은 pestid(DVD 암기) 사진을 참조로 넣어 인포그래픽을 만든다.
+# 목차 이름과 같은 pestid(DVD 암기) 사진과, 목차 본문에 이미 붙어 있는 사진을
+# 모두 참조로 넣어 인포그래픽을 만든다.
 #
 # 대시보드 뷰(/dashboard/api/textbook/image/)는 글만 넘기므로 벌레 생김새를
 # 모델이 상상해서 그린다. 같은 종의 실제 사진을 함께 넘기면 색·형태·피해 모습이
 # 실물에 가까워진다. (글자 오타는 이걸로 줄지 않는다. 확인은 그대로 해야 한다)
 #
-# 사진이 없는 목차면 find_photo 가 None 을 돌려주므로 부르는 쪽에서 원래대로
-# 뷰를 쓰면 된다.
-import os, re, time, mimetypes
+# 본문 사진에서 전에 만든 인포그래픽(temp_infographics)은 뺀다. 틀린 그림을 다시
+# 베끼기 때문이다. 두 곳의 사진이 같은 파일이면 한 번만 넣는다.
+# 사진이 하나도 없으면 글만으로 만든다.
+import hashlib, html, os, re, time, mimetypes
+from urllib.parse import unquote, urlparse
 
 from django.conf import settings
 
-# pestid 사진은 한 종의 사진 여러 장을 세로로 이어 붙인 시트다.
-# 그대로 주면 모델이 그 배치를 따라 그리므로 형태 참조로만 쓰라고 못박는다.
+# 모델이 한 번에 받는 참조 이미지 한도. 넘치면 앞에서부터 이만큼만 넣고 알린다.
+MAX_PHOTOS = 14
+
+# pestid 사진은 여러 장을 세로로 이어 붙인 시트이고, 본문 사진에는 칸이 나뉜
+# 교과서 그림 스캔도 있다. 그대로 주면 배치와 글자를 따라 그리므로 형태 참조로만
+# 쓰라고 못박는다.
 _PHOTO_NOTE = """
-A reference photograph of this actual species is attached. Use it ONLY to get the
-insect's real colours, body shape, waxy secretions and damage appearance right.
-The photo is a strip of several separate close-up shots - do NOT copy its layout,
-framing or number of panels, and do not paste any part of it into the result.
+{n} reference image(s) of this actual topic are attached. Study ALL of them and use
+them ONLY to get the real colours, body shape, posture, waxy secretions and damage
+appearance right.
+Some are strips of several separate close-up shots, and some are scanned textbook
+figures divided into panels. Do NOT copy their layout, framing or number of panels,
+do NOT copy any text in them (captions, figure numbers, panel letters such as
+A, B, C, D), and do not paste any part of them into the result.
 Design your own infographic layout and draw everything yourself.
 """
 
@@ -32,7 +42,7 @@ Requirements:
 2. Layout: Organized, easy to follow flow. Show each item once - never repeat a
    heading, caption or icon anywhere in the figure.
 3. Content: Visualize the key concepts mentioned above (e.g., insect anatomy, lifecycle, classification).
-4. Reference: Match the attached photograph's real-world visual characteristics accurately.
+4. Reference: Match the real-world visual characteristics in the attached reference images accurately.
 5. No text overload: Use icons, diagrams, and short labels rather than long text.
 6. Language: Korean labels only - no English labels. Every Korean word must be a
    real, correctly spelled word. Never invent syllables.
@@ -95,30 +105,74 @@ def find_photo(title):
     return None
 
 
-def generate(chapter, context, extra='', photo=None):
-    """인포그래픽을 만들고 media URL 을 돌려준다.
+def body_photos(chapter):
+    """목차 본문 <img> 의 절대 경로 목록 (본문 순서). 만든 인포그래픽은 뺀다."""
+    from practice.models import ChapterContent
 
-    photo 를 주지 않으면 목차 이름으로 찾아 쓴다. 끝내 없으면 글만으로 만든다.
+    root = os.path.realpath(settings.MEDIA_ROOT)
+    out = []
+    for cc in ChapterContent.objects.filter(chapter=chapter):
+        for src in re.findall(r'<img\b[^>]*?\ssrc\s*=\s*["\']([^"\']+)["\']',
+                              cc.content or '', re.I):
+            url = unquote(urlparse(html.unescape(src)).path)
+            if 'temp_infographics' in url or not url.startswith(settings.MEDIA_URL):
+                continue
+            path = os.path.realpath(os.path.join(root, url[len(settings.MEDIA_URL):]))
+            if path.startswith(root + os.sep) and os.path.isfile(path):
+                out.append(path)
+            else:
+                print('  참조 사진 없음: %s' % url)
+    return out
+
+
+def find_photos(chapter):
+    """참조로 넘길 사진 전부. pestid 사진이 먼저, 그다음 본문 사진.
+
+    내용이 같은 파일은 한 번만 넣는다.
+    """
+    first = find_photo(chapter.title)
+    out, seen = [], set()
+    for path in ([first] if first else []) + body_photos(chapter):
+        with open(path, 'rb') as f:
+            key = hashlib.md5(f.read()).hexdigest()
+        if key not in seen:
+            seen.add(key)
+            out.append(path)
+    if len(out) > MAX_PHOTOS:
+        print('  참조 사진 %d장 중 앞의 %d장만 넣음' % (len(out), MAX_PHOTOS))
+    return out[:MAX_PHOTOS]
+
+
+def generate(chapter, context, extra='', photo=None):
+    """인포그래픽을 만들고 (media URL, 사진을 썼는지) 를 돌려준다.
+
+    photo 는 경로 하나 또는 목록. 주지 않으면 pestid 와 본문에서 찾아 모두 쓴다.
+    끝내 없으면 글만으로 만든다.
     """
     from google import genai
     from google.genai import types
 
     if photo is None:
-        photo = find_photo(chapter.title)
+        photos = find_photos(chapter)
+    else:
+        photos = [photo] if isinstance(photo, str) else list(photo)
 
     prompt = _PROMPT.format(
         title=chapter.title,
         context=context,
-        photo_note=_PHOTO_NOTE if photo else '',
+        photo_note=_PHOTO_NOTE.format(n=len(photos)) if photos else '',
         vocab=_vocab_note(context, chapter.title),
         extra=('8. %s' % extra) if extra else '',
     )
 
     parts = [types.Part.from_text(text=prompt)]
-    if photo:
-        mime = mimetypes.guess_type(photo)[0] or 'image/jpeg'
-        with open(photo, 'rb') as f:
-            parts.append(types.Part.from_bytes(data=f.read(), mime_type=mime))
+    for path in photos:
+        mime = mimetypes.guess_type(path)[0] or 'image/jpeg'
+        with open(path, 'rb') as f:
+            data = f.read()
+        parts.append(types.Part.from_bytes(data=data, mime_type=mime))
+        print('  참조 사진 넘김: %s (%s, %d바이트)' % (
+            os.path.relpath(path, settings.MEDIA_ROOT), mime, len(data)))
 
     client = genai.Client(api_key=settings.GEMINI_API_KEY)
     cfg = types.GenerateContentConfig(
@@ -148,4 +202,4 @@ def generate(chapter, context, extra='', photo=None):
     with open(os.path.join(out_dir, name), 'wb') as f:
         f.write(data)
 
-    return os.path.join(settings.MEDIA_URL, 'temp_infographics', name).replace('\\', '/'), bool(photo)
+    return os.path.join(settings.MEDIA_URL, 'temp_infographics', name).replace('\\', '/'), bool(photos)
