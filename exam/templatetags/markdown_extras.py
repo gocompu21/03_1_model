@@ -217,13 +217,19 @@ NOTE_PHOTO_RE = re.compile(
     r"\|(https://commons\.wikimedia\.org/[^|\]\s]+)\]\]"
 )
 
+# 사진 줄 밑에 폭 넓게 놓는 도식: [[도식:파일명|이름]]
+NOTE_DIAGRAM_RE = re.compile(
+    r"\s*\[\[도식:([A-Za-z0-9_-]+\.(?:jpg|png))\|([^|\]]+)\]\]"
+)
+
 
 def _note_photos(value):
     """설명에서 사진 표시를 떼어 (남은 글, 사진 HTML)로 돌려준다."""
     from django.conf import settings
 
     found = NOTE_PHOTO_RE.findall(value)
-    if not found:
+    diagrams = NOTE_DIAGRAM_RE.findall(value)
+    if not found and not diagrams:
         return value, ""
 
     # 이름을 alt 등 속성에 넣지 않는다. 용어 상세 화면이 낱말을 찾아
@@ -239,12 +245,21 @@ def _note_photos(value):
         % (settings.MEDIA_URL, name, escape(title), escape(url), escape(credit))
         for name, title, credit, url in found
     )
+    items += "".join(
+        '<span style="display:block;margin:4px 0 6px;font-size:0.82rem;line-height:1.4;">'
+        '<img loading="lazy" src="%squestions/choice_notes/%s" alt="" '
+        'onclick="(window.openLightbox||window.openModal||window.open)(this.src)" '
+        'style="display:block;width:100%%;max-width:640px;height:auto;'
+        'border:1px solid #e3e3e3;border-radius:6px;cursor:zoom-in;">%s</span>'
+        % (settings.MEDIA_URL, name, escape(title))
+        for name, title in diagrams
+    )
     # 선지를 누르면 답이 골라지는 화면이 있어, 사진을 누른 것은 위로 넘기지 않는다
     html = (
         '<span class="note-photos" onclick="event.stopPropagation()" '
         'style="display:block;margin-top:8px;">%s</span>' % items
     )
-    return NOTE_PHOTO_RE.sub("", value), html
+    return NOTE_DIAGRAM_RE.sub("", NOTE_PHOTO_RE.sub("", value)), html
 
 
 def _term_lookup(subject_name):
