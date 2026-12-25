@@ -16,6 +16,15 @@
         color: #555; font-size: 0.9rem; font-weight: 600; line-height: 1.4;
     }
     .next-sub:hover { background: #f0f7f4; border-color: #97bc62; color: #2c5f2d; }
+    /* 누른 단추에 '불러오는 중' 표시 */
+    .next-steps a.is-loading { pointer-events: none; }
+    .next-steps.is-moving a:not(.is-loading) { pointer-events: none; opacity: 0.45; }
+    .next-spin {
+        display: inline-block; width: 1em; height: 1em; margin-right: 8px; vertical-align: -0.15em; box-sizing: border-box;
+        border: 3px solid currentColor; border-right-color: transparent; border-radius: 50%;
+        animation: next-spin 0.8s linear infinite;
+    }
+    @keyframes next-spin { to { transform: rotate(360deg); } }
 </style>
 <div class="next-steps">
     {% for row in exam_sets %}
@@ -39,3 +48,31 @@
         {% endif %}
     </div>
 </div>
+<script>
+(function () {
+    const box = document.currentScript.previousElementSibling;
+    let link = null, before = '';
+    box.addEventListener('click', function (e) {
+        const a = e.target.closest('a');
+        // 새 탭으로 여는 경우는 이 화면이 그대로 남으므로 표시하지 않는다
+        if (!a || link || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+        link = a;
+        before = a.innerHTML;
+        a.style.minWidth = a.offsetWidth + 'px';
+        a.innerHTML = '<span class="next-spin"></span>불러오는 중…';
+        a.classList.add('is-loading');
+        a.setAttribute('aria-busy', 'true');
+        box.classList.add('is-moving');
+    });
+    // 뒤로 가기로 돌아오면 원래 글자로 되돌린다
+    window.addEventListener('pageshow', function () {
+        if (!link) return;
+        link.innerHTML = before;
+        link.style.minWidth = '';
+        link.classList.remove('is-loading');
+        link.removeAttribute('aria-busy');
+        box.classList.remove('is-moving');
+        link = null;
+    });
+})();
+</script>
