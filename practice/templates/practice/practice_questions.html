@@ -766,12 +766,9 @@
         const left = all.filter(q => !q.dataset.first).length;
         const wrong = all.filter(isWrong).length;
         const right = all.length - left - wrong;
-        if (left === all.length) {
-            line.textContent = '아직 ' + left + '문제 남았습니다';
-        } else {
-            line.textContent = all.length + '문제 중 ' + right + '문제 맞음'
-                + (left ? ' · ' + left + '문제 남음' : '');
-        }
+        // 다 풀었을 때만 결과를 보여 준다
+        line.textContent = left ? '' : all.length + '문제 중 ' + right + '문제 맞음';
+        line.style.display = left ? 'none' : 'block';
         document.getElementById('retry-wrong-btn').style.display = wrong ? 'block' : 'none';
     }
     updateFinish();
