@@ -62,6 +62,40 @@ def chapter_list(request, book_id):
     })
 
 
+def next_chapter(chapter):
+    """목록 화면에 보이는 순서로 이 목차 바로 다음 목차. 마지막이면 None.
+
+    목록과 똑같이 상위 목차부터 하위로 내려가며 센다(형제끼리는 order, code).
+    상위 제목뿐이라 내용도 문제도 없는 목차는 건너뛴다.
+    """
+    chapters = list(Chapter.objects.filter(book_id=chapter.book_id).order_by('order', 'code'))
+    children = {}
+    for ch in chapters:
+        children.setdefault(ch.parent_id, []).append(ch)
+
+    ordered = []
+
+    def walk(parent_id):
+        for ch in children.get(parent_id, []):
+            ordered.append(ch)
+            walk(ch.id)
+
+    walk(None)
+
+    usable = set(ChapterContent.objects.filter(chapter__book_id=chapter.book_id)
+                 .values_list('chapter_id', flat=True))
+    usable.update(PracticeQuestion.objects.filter(chapter__book_id=chapter.book_id)
+                  .values_list('chapter_id', flat=True))
+
+    passed = False
+    for ch in ordered:
+        if passed and ch.id in usable:
+            return ch
+        if ch.id == chapter.id:
+            passed = True
+    return None
+
+
 @login_required  
 def practice_questions(request, chapter_id):
     """목차별 문제 풀이"""
@@ -85,6 +119,8 @@ def practice_questions(request, chapter_id):
         'chapter': chapter,
         'questions': questions,
         'user_attempts': user_attempts,
+        'exam_sets': _chapter_exam_sets(chapter),
+        'next_chapter': next_chapter(chapter),
     })
 
 

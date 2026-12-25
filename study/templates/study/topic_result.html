@@ -220,6 +220,12 @@
     </div>
     {% endfor %}
     
+    {% if topic_set.chapter %}
+    <div style="margin-top: 30px;">
+        {% include 'practice/_next_steps.html' with chapter=topic_set.chapter next_chapter=next_chapter only %}
+    </div>
+    {% endif %}
+
     <div class="action-buttons">
         <a href="{% url 'study:topic_solve' topic_set.id %}" class="btn btn-primary">🔄 다시 풀기</a>
         <a href="{% url 'study:index' %}" class="btn btn-secondary">📚 기출학습으로</a>

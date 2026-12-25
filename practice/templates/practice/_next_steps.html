@@ -1,0 +1,41 @@
+{# 다 푼 뒤 이어 갈 곳. 연습문제·기출문제·기출 결과 화면이 함께 쓴다. #}
+{# chapter, next_chapter 는 꼭 넘기고, exam_sets 는 연습문제 화면에서만 넘긴다 #}
+<style>
+    .next-steps { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+    .next-steps a { text-decoration: none; box-sizing: border-box; max-width: 100%; text-align: center; word-break: keep-all; overflow-wrap: anywhere; }
+    .next-main {
+        display: block; width: 100%; padding: 14px 20px; border-radius: 25px;
+        background: linear-gradient(135deg, #2d6a4f, #40916c);
+        color: #fff; font-size: 1.1rem; font-weight: 700; line-height: 1.4;
+    }
+    .next-steps .next-main { max-width: 480px; }
+    .next-main:hover { background: linear-gradient(135deg, #1b4332, #2d6a4f); }
+    .next-subs { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; max-width: 100%; }
+    .next-sub {
+        padding: 9px 16px; border: 1px solid #ddd; border-radius: 20px; background: #fdfdfd;
+        color: #555; font-size: 0.9rem; font-weight: 600; line-height: 1.4;
+    }
+    .next-sub:hover { background: #f0f7f4; border-color: #97bc62; color: #2c5f2d; }
+</style>
+<div class="next-steps">
+    {% for row in exam_sets %}
+    <a href="{% url 'study:topic_solve' row.set.id %}" class="next-main">{{ chapter.title }} 기출문제 풀기{% if exam_sets|length > 1 %} — {{ row.set.title }}{% endif %}</a>
+    {% endfor %}
+    {% if not exam_sets %}
+        {% if next_chapter %}
+        <a href="{% url 'practice:chapter_detail' next_chapter.id %}" class="next-main">다음 목차: {{ next_chapter.code }} {{ next_chapter.title }}</a>
+        {% else %}
+        <a href="{% url 'practice:chapter_list' chapter.book_id %}#chapter-{{ chapter.id }}" class="next-main">목록</a>
+        {% endif %}
+    {% endif %}
+    <div class="next-subs">
+        <a href="{% url 'practice:chapter_detail' chapter.id %}" class="next-sub">내용 다시 보기</a>
+        {% if exam_sets %}
+            {% if next_chapter %}
+            <a href="{% url 'practice:chapter_detail' next_chapter.id %}" class="next-sub">다음 목차: {{ next_chapter.code }} {{ next_chapter.title }}</a>
+            {% else %}
+            <a href="{% url 'practice:chapter_list' chapter.book_id %}#chapter-{{ chapter.id }}" class="next-sub">목록</a>
+            {% endif %}
+        {% endif %}
+    </div>
+</div>

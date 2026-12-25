@@ -1046,6 +1046,13 @@
             </div>
         </div>
         {% endfor %}
+
+        {# 목차에 이어 붙인 문제집이면 다음 목차로 이어 준다 #}
+        {% if topic_set.chapter %}
+        <div class="question-card">
+            {% include 'practice/_next_steps.html' with chapter=topic_set.chapter next_chapter=next_chapter only %}
+        </div>
+        {% endif %}
     </div>
 </div>
 

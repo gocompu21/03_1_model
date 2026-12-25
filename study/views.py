@@ -650,6 +650,7 @@ def topic_solve(request, set_id):
     from exam.models import TopicQuestionSet, UserTopicSetAttempt, UserTopicQuestionResult
     from django.utils import timezone
     from django.shortcuts import redirect
+    from practice.views import next_chapter
     
     topic_set = get_object_or_404(TopicQuestionSet, id=set_id)
     
@@ -711,6 +712,7 @@ def topic_solve(request, set_id):
         'topic_set': topic_set,
         'questions': questions,
         'title_terms': _title_terms(topic_set),
+        'next_chapter': next_chapter(topic_set.chapter) if topic_set.chapter else None,
     })
 
 
@@ -718,6 +720,7 @@ def topic_solve(request, set_id):
 def topic_result(request, set_id, attempt_id):
     """주제별 문제집 결과"""
     from exam.models import TopicQuestionSet, UserTopicSetAttempt, UserTopicQuestionResult
+    from practice.views import next_chapter
     
     topic_set = get_object_or_404(TopicQuestionSet, id=set_id)
     attempt = get_object_or_404(UserTopicSetAttempt, id=attempt_id)
@@ -731,7 +734,8 @@ def topic_result(request, set_id, attempt_id):
         'attempt': attempt,
         'results': results,
         'score_100': score_100,
-        'total_attempted': total_attempted
+        'total_attempted': total_attempted,
+        'next_chapter': next_chapter(topic_set.chapter) if topic_set.chapter else None,
     })
 
 
