@@ -16,6 +16,9 @@ from django.conf import settings
 # 모델이 한 번에 받는 참조 이미지 한도. 넘치면 앞에서부터 이만큼만 넣고 알린다.
 MAX_PHOTOS = 14
 
+# 나노 바나나 3. 바꿀 때는 client.models.list() 로 이름을 먼저 확인할 것
+IMAGE_MODEL = 'gemini-nano-banana-3'
+
 # pestid 사진은 여러 장을 세로로 이어 붙인 시트이고, 본문 사진에는 칸이 나뉜
 # 교과서 그림 스캔도 있다. 그대로 주면 배치와 글자를 따라 그리므로 형태 참조로만
 # 쓰라고 못박는다.
@@ -182,14 +185,16 @@ def generate(chapter, context, extra='', photo=None):
 
     data = mime_out = None
     for chunk in client.models.generate_content_stream(
-            model='gemini-3-pro-image',
+            model=IMAGE_MODEL,
             contents=[types.Content(role='user', parts=parts)],
             config=cfg):
         if not chunk.candidates or not chunk.candidates[0].content.parts:
             continue
-        part = chunk.candidates[0].content.parts[0]
-        if part.inline_data and part.inline_data.data:
-            data, mime_out = part.inline_data.data, part.inline_data.mime_type
+        # 그림보다 글(생각)이 먼저 오기도 하므로 조각을 모두 본다
+        for part in chunk.candidates[0].content.parts:
+            if part.inline_data and part.inline_data.data and not getattr(part, 'thought', False):
+                data, mime_out = part.inline_data.data, part.inline_data.mime_type
+        if data:
             break
 
     if not data:
