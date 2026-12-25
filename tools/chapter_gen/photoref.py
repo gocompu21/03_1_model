@@ -108,6 +108,16 @@ def find_photo(title):
     return None
 
 
+def _unlabeled(path):
+    """강의용 이름표를 얹은 사진(<원본>_label.jpg, _label1.jpg …)이면 원본 경로."""
+    m = re.match(r'(.+)_label\d*\.\w+$', path)
+    if m:
+        for ext in ('.jpg', '.png', '.jpeg', '.webp'):
+            if os.path.isfile(m.group(1) + ext):
+                return m.group(1) + ext
+    return path
+
+
 def body_photos(chapter):
     """목차 본문 <img> 의 절대 경로 목록 (본문 순서). 만든 인포그래픽은 뺀다."""
     from practice.models import ChapterContent
@@ -121,6 +131,7 @@ def body_photos(chapter):
             if 'temp_infographics' in url or not url.startswith(settings.MEDIA_URL):
                 continue
             path = os.path.realpath(os.path.join(root, url[len(settings.MEDIA_URL):]))
+            path = _unlabeled(path)
             if path.startswith(root + os.sep) and os.path.isfile(path):
                 out.append(path)
             else:
