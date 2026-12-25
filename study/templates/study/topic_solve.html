@@ -873,6 +873,8 @@
 
     {{ title_terms|json_script:"title-terms-data" }}
 
+    {% include "includes/exam_points.html" %}
+
     <div class="content-area" id="question-list">
         {% for q in questions %}
         <div class="question-card" data-subject="{{ q.subject.name }}">

@@ -1267,6 +1267,7 @@
                         📝 문제 풀기
                     </a>
                 </div>
+                {% include "includes/exam_points.html" with topic_set=row.set %}
                 <ul class="question-list">
                     {% for q in row.questions %}
                     <li class="question-item">

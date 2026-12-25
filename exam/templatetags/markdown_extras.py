@@ -332,6 +332,17 @@ def _link_terms(text, subject_name):
 # 선지 본문에도 용어 사전에 있는 말을 점선으로 잇는다.
 # 설명(choice_note)과 달리 <em> 표시가 없으므로 글에서 직접 찾는다.
 @register.filter
+def exam_points(value):
+    """기출문제집 '설명' 칸에서 출제 포인트만 뽑는다.
+
+    '- '로 시작하는 줄만 쓴다. 예전 문제집에는 제목을 되풀이한
+    한 줄 설명이 들어 있어 그대로 내보내면 군더더기가 된다.
+    """
+    lines = (line.strip() for line in (value or "").splitlines())
+    return [line[2:].strip() for line in lines if line.startswith("- ")]
+
+
+@register.filter
 def choice_terms(value, subject=None):
     """선지 본문. 사전에 있는 낱말에 점선을 긋는다.
 
