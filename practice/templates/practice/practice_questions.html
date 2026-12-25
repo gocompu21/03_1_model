@@ -346,27 +346,6 @@
         color: #2c5f2d;
     }
 
-    /* 맨 끝 마무리 상자 */
-    .finish-result {
-        text-align: center;
-        font-size: 1.15rem;
-        font-weight: bold;
-        color: #2c5f2d;
-        margin-bottom: 14px;
-    }
-    .retry-wrong-btn {
-        display: none;
-        margin: 0 auto 14px;
-        padding: 9px 18px;
-        border: 1px solid #f0c36d;
-        border-radius: 20px;
-        background: #fff3cd;
-        color: #856404;
-        font-size: 0.95rem;
-        font-weight: 600;
-        cursor: pointer;
-    }
-
     .empty-state {
         text-align: center;
         padding: 60px 20px;
@@ -694,10 +673,6 @@
         {% endif %}
 
         <div class="question-card" id="finish-card">
-            {% if questions %}
-            <div class="finish-result" id="finish-result" aria-live="polite"></div>
-            <button type="button" class="retry-wrong-btn" id="retry-wrong-btn" onclick="retryWrong()">틀린 문제만 다시 풀기</button>
-            {% endif %}
             {% include 'practice/_next_steps.html' with chapter=chapter next_chapter=next_chapter exam_sets=exam_sets only %}
         </div>
     </div>
@@ -727,12 +702,6 @@
         parent.querySelectorAll('.choice-item').forEach(c => c.classList.remove('selected'));
         choiceItem.classList.add('selected');
 
-        // 고르면 바로 정답이 보이므로 처음 고른 답으로 센다
-        if (!parent.dataset.first) {
-            parent.dataset.first = numEl.getAttribute('data-choice');
-            updateFinish();
-        }
-
         // 선지 선택 시 해설 자동 표시
         const card = choiceItem.closest('.question-card');
         if (card) {
@@ -752,45 +721,6 @@
                 parent.classList.add('revealed');
             }
         }
-    }
-
-    // 맨 끝 결과 한 줄. 이 화면에서 고른 답만 센다
-    function isWrong(qChoices) {
-        return !!qChoices.dataset.first && qChoices.dataset.first !== qChoices.dataset.answer;
-    }
-
-    function updateFinish() {
-        const line = document.getElementById('finish-result');
-        if (!line) return;
-        const all = Array.from(document.querySelectorAll('.q-choices'));
-        const left = all.filter(q => !q.dataset.first).length;
-        const wrong = all.filter(isWrong).length;
-        const right = all.length - left - wrong;
-        // 다 풀었을 때만 결과를 보여 준다
-        line.textContent = left ? '' : all.length + '문제 중 ' + right + '문제 맞음';
-        line.style.display = left ? 'none' : 'block';
-        document.getElementById('retry-wrong-btn').style.display = wrong ? 'block' : 'none';
-    }
-    updateFinish();
-
-    // 틀린 문제만 화면에서 처음 상태로 되돌린다 (저장된 기록은 그대로)
-    function retryWrong() {
-        const wrong = Array.from(document.querySelectorAll('.q-choices')).filter(isWrong);
-        if (!wrong.length) return;
-        wrong.forEach(q => {
-            delete q.dataset.first;
-            q.classList.remove('revealed');
-            q.querySelectorAll('.choice-item').forEach(c => c.classList.remove('selected'));
-            q.querySelectorAll('.choice-num').forEach(c => c.classList.remove('correct'));
-            q.closest('.question-card').querySelector('.explanation-section').style.display = 'none';
-        });
-        updateFinish();
-        const card = wrong[0].closest('.question-card');
-        // 휴대폰은 화면 전체가 움직여 위에 붙은 제목 줄이 가린다. 그 높이만큼 남긴다
-        const area = document.querySelector('.content-area');
-        const inner = area.scrollHeight > area.clientHeight + 1;
-        card.style.scrollMarginTop = inner ? '0' : document.querySelector('.tabs-wrap').offsetHeight + 'px';
-        card.scrollIntoView({ block: 'start' });
     }
 
     // Toggle Explanation
