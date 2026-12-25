@@ -1097,6 +1097,17 @@
         .linked-post-info a { font-size: 0.9rem; }
         .link-search-row { flex-direction: column; }
     }
+
+    /* 사진·본문·용어·Q&A·문제 칸의 왼쪽 시작과 오른쪽 끝을 나란히 맞춘다.
+       본문 사진이 폭 800이라 그 폭을 기준으로 안쪽 여백을 준다 */
+    @media (min-width: 900px) {
+        .detail-main > .content-card,
+        .detail-main > .linked-posts-card,
+        .detail-main > .questions-card {
+            padding-left: max(30px, calc((100% - 800px) / 2));
+            padding-right: max(30px, calc((100% - 800px) / 2));
+        }
+    }
 </style>
 
 <!-- 페이지 배경 -->
