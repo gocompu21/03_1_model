@@ -9,6 +9,20 @@ from exam.models import UserQuestionResult, UserExamAttempt, Subject
 from .models import SiteSettings
 
 
+# 그림 생성·편집에 쓰는 모델 (나노 바나나 3)
+IMAGE_MODEL = "gemini-nano-banana-3"
+
+
+def _image_part(parts):
+    """응답 조각에서 그림을 찾는다. 글이나 생각 과정이 먼저 올 수 있어 모두 훑는다."""
+    for part in parts:
+        if getattr(part, 'thought', False):
+            continue
+        if part.inline_data and part.inline_data.data:
+            return part.inline_data
+    return None
+
+
 @login_required
 @staff_member_required
 def index(request):
@@ -830,7 +844,7 @@ Requirements:
         
         # Gemini Client 설정
         client = genai.Client(api_key=settings.GEMINI_API_KEY)
-        model = "gemini-3-pro-image"
+        model = IMAGE_MODEL
         
         contents = [
             types.Content(
@@ -858,10 +872,10 @@ Requirements:
             if not chunk.candidates or not chunk.candidates[0].content.parts:
                 continue
                 
-            part = chunk.candidates[0].content.parts[0]
-            if part.inline_data and part.inline_data.data:
-                image_data = part.inline_data.data
-                mime_type = part.inline_data.mime_type
+            image = _image_part(chunk.candidates[0].content.parts)
+            if image:
+                image_data = image.data
+                mime_type = image.mime_type
                 break
         
         if not image_data:
@@ -1045,7 +1059,7 @@ def api_generate_image_variations(request):
         description = analysis_response.text
         
         # 2. Image Generation (Text-to-Image) for 3 styles (Removed Cartoon)
-        gen_model = "gemini-3-pro-image"
+        gen_model = IMAGE_MODEL
         
         styles = {
             'watercolor': "Create a beautiful Watercolor painting of: ",
@@ -1081,9 +1095,9 @@ def api_generate_image_variations(request):
                         generated_image_b64 = None
                         for chunk in response_stream:
                             if chunk.candidates and chunk.candidates[0].content.parts:
-                                part = chunk.candidates[0].content.parts[0]
-                                if part.inline_data and part.inline_data.data:
-                                    generated_image_b64 = base64.b64encode(part.inline_data.data).decode('utf-8')
+                                image = _image_part(chunk.candidates[0].content.parts)
+                                if image:
+                                    generated_image_b64 = base64.b64encode(image.data).decode('utf-8')
                                     break
                         
                         if generated_image_b64:
@@ -1144,7 +1158,7 @@ def api_generate_image_from_text(request):
         client = genai.Client(api_key=settings.GEMINI_API_KEY)
         
         # Image Generation (Text-to-Image)
-        gen_model = "gemini-3-pro-image"
+        gen_model = IMAGE_MODEL
         
         gen_config = types.GenerateContentConfig(
             response_modalities=["IMAGE"],
@@ -1165,9 +1179,9 @@ def api_generate_image_from_text(request):
                 )
                 
                 if response.candidates and response.candidates[0].content and response.candidates[0].content.parts:
-                    part = response.candidates[0].content.parts[0]
-                    if part.inline_data and part.inline_data.data:
-                        generated_image_b64 = base64.b64encode(part.inline_data.data).decode('utf-8')
+                    image = _image_part(response.candidates[0].content.parts)
+                    if image:
+                        generated_image_b64 = base64.b64encode(image.data).decode('utf-8')
                         
                 if generated_image_b64:
                     break
@@ -1245,9 +1259,8 @@ def api_edit_image(request):
         # Gemini Client
         client = genai.Client(api_key=settings.GEMINI_API_KEY)
         
-        # Use gemini-3-pro-image for Image-to-Image generation
-        # gemini-2.0-flash-exp does not support image output modality yet
-        model = "gemini-3-pro-image"
+        # Image-to-Image generation
+        model = IMAGE_MODEL
         
         # Construct content for editing
         # "Edit this image: [image] \n Instruction: [prompt]"
@@ -1281,9 +1294,9 @@ def api_edit_image(request):
                 
                 for chunk in response_stream:
                     if chunk.candidates and chunk.candidates[0].content.parts:
-                        part = chunk.candidates[0].content.parts[0]
-                        if part.inline_data and part.inline_data.data:
-                            generated_image_b64 = base64.b64encode(part.inline_data.data).decode('utf-8')
+                        image = _image_part(chunk.candidates[0].content.parts)
+                        if image:
+                            generated_image_b64 = base64.b64encode(image.data).decode('utf-8')
                             break
                 
                 if generated_image_b64:
