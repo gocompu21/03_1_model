@@ -28,7 +28,7 @@
 </style>
 <div class="next-steps">
     {% for row in exam_sets %}
-    <a href="{% url 'study:topic_solve' row.set.id %}" class="next-main">{{ chapter.title }} 기출문제 풀기{% if exam_sets|length > 1 %} — {{ row.set.title }}{% endif %}</a>
+    <a href="{% url 'study:topic_solve' row.set.id %}" class="next-main">{{ chapter.title }} 기출문제 풀기{% if exam_sets|length > 1 %} — {{ row.set.title }}{% endif %} →</a>
     {% endfor %}
     {% if not exam_sets %}
         {% if next_chapter %}
@@ -37,17 +37,12 @@
         <a href="{% url 'practice:chapter_list' chapter.book_id %}#chapter-{{ chapter.id }}" class="next-main">목록</a>
         {% endif %}
     {% endif %}
+    {# 내용 문제 화면은 맨 위 메뉴에 내용보기·다음 목차가 있어 뺀다 #}
+    {% if not hide_review %}
     <div class="next-subs">
-        {# 화면 위에 '내용보기'가 이미 있으면 뺀다 #}
-        {% if not hide_review %}<a href="{% url 'practice:chapter_detail' chapter.id %}" class="next-sub">내용 다시 보기</a>{% endif %}
-        {% if exam_sets %}
-            {% if next_chapter %}
-            <a href="{% url 'practice:chapter_detail' next_chapter.id %}" class="next-sub">다음 목차: {{ next_chapter.code }} {{ next_chapter.title }}</a>
-            {% else %}
-            <a href="{% url 'practice:chapter_list' chapter.book_id %}#chapter-{{ chapter.id }}" class="next-sub">목록</a>
-            {% endif %}
-        {% endif %}
+        <a href="{% url 'practice:chapter_detail' chapter.id %}" class="next-sub">내용 다시 보기</a>
     </div>
+    {% endif %}
 </div>
 <script>
 (function () {
