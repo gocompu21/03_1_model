@@ -971,8 +971,9 @@
         font-size: 0.78rem;
         margin-top: 3px;
     }
+    /* 바탕은 본문·문제 칸과 같은 색. 글이 있는 곳만 흰 상자로 묶는다 */
     .linked-posts-card {
-        background: #fff;
+        background: rgba(255, 255, 255, 0.95);
         border-radius: 16px;
         padding: 25px 30px;
         box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
@@ -995,11 +996,14 @@
         display: flex;
         justify-content: space-between;
         align-items: center;
-        padding: 14px 0;
+        padding: 14px 16px;
         line-height: 1.5;
-        border-bottom: 1px solid #d5ded9;
+        margin-bottom: 10px;
+        background: #fff;
+        border: 1px solid #a9bdb2;
+        border-radius: 10px;
     }
-    .linked-post-item:last-child { border-bottom: none; }
+    .linked-post-item:last-child { margin-bottom: 0; }
     /* 오른쪽 화살표로 누르면 펼쳐진다는 것을 알린다 */
     .linked-post-info::after {
         content: '';
@@ -1180,7 +1184,7 @@
         }
         .linked-posts-header { padding-bottom: 6px; margin-bottom: 8px; }
         .linked-posts-title { font-size: 0.9rem; }
-        .linked-post-item { padding: 12px 0; }
+        .linked-post-item { padding: 12px 10px; }
         .linked-post-info a { font-size: 1rem; }
         .link-search-row { flex-direction: column; }
     }
