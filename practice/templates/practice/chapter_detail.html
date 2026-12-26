@@ -1055,8 +1055,8 @@
     }
     .unlink-btn:hover { background: #ef5350; color: white; }
     .link-search-section {
-        margin-top: 15px;
-        padding-top: 15px;
+        margin-top: 10px;
+        padding-top: 10px;
         border-top: 1px dashed #ddd;
     }
     .link-search-row {
@@ -1094,15 +1094,16 @@
         flex: 1;
         min-width: 0;
         box-sizing: border-box;
-        height: 46px;
-        min-height: 46px;
+        /* '문제 풀기' 단추와 같은 높이 */
+        height: 34px;
+        min-height: 34px;
         overflow-y: hidden;
-        padding: 10px 12px;
+        padding: 5px 12px;
         border: 1px solid #ccc;
         border-radius: 8px;
         font: inherit;
         font-size: 0.95rem;
-        line-height: 1.5;
+        line-height: 1.4;
         resize: vertical;
         outline: none;
     }
@@ -1112,7 +1113,7 @@
     }
     /* 질문 칸 오른쪽에 단추를 붙인다. 칸을 늘려도 단추는 위쪽에 남는다 */
     .ask-row { display: flex; gap: 8px; align-items: flex-start; }
-    .ask-row .link-search-btn { height: 46px; padding: 0 20px; flex-shrink: 0; }
+    .ask-row .link-search-btn { height: 34px; padding: 0 16px; flex-shrink: 0; }
     .ask-row .link-search-btn:disabled { opacity: 0.5; cursor: default; }
     .ask-choice {
         display: flex;
@@ -1138,8 +1139,9 @@
     .ask-status { margin-top: 8px; font-size: 0.9rem; color: #2d6a4f; }
     .ask-status:empty { display: none; }
     .ask-status.err { color: #b3261e; }
-    .link-old { margin-top: 14px; }
-    .link-old summary { cursor: pointer; color: #555; font-size: 0.88rem; margin-bottom: 8px; }
+    .link-old { margin-top: 8px; }
+    .link-old summary { cursor: pointer; color: #555; font-size: 0.88rem; }
+    .link-old[open] summary { margin-bottom: 8px; }
 
     .search-results {
         max-height: 300px;
@@ -1912,7 +1914,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // 질문이 길어지면 칸도 따라 커진다
     function fitAsk() {
-        askInput.style.height = '46px';
+        askInput.style.height = '34px';
         askInput.style.height = Math.min(askInput.scrollHeight + 2, 200) + 'px';
         askInput.style.overflowY = askInput.scrollHeight > 200 ? 'auto' : 'hidden';
     }
