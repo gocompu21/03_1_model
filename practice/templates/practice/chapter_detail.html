@@ -1108,10 +1108,64 @@
             padding-right: max(30px, calc((100% - 800px) / 2));
         }
     }
+    /* 고정 이름 띠: 제목이 화면 위로 지나가면 무엇을 보고 있는지 계속 보여 준다 */
+    .sticky-name {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        z-index: 900;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        width: 100%;
+        padding: 9px 16px;
+        border: 0;
+        background: #1a4a2e;
+        color: #fff;
+        font-family: inherit;
+        font-size: 1.1rem;
+        font-weight: 700;
+        line-height: 1.4;
+        cursor: pointer;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+        transform: translateY(-110%);
+        visibility: hidden;
+        transition: transform 0.2s ease-out, visibility 0.2s;
+    }
+
+    .sticky-name.show {
+        transform: none;
+        visibility: visible;
+    }
+
+    .sticky-name .sn-code {
+        flex: none;
+        font-size: 0.95rem;
+        color: #b7e4c7;
+    }
+
+    .sticky-name .sn-title {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    @media print {
+        .sticky-name { display: none; }
+    }
 </style>
 
 <!-- 페이지 배경 -->
 <div class="page-background"></div>
+
+<!-- 화면을 내려도 남는 이름 띠 (누르면 맨 위로) -->
+<button type="button" class="sticky-name" id="stickyName" title="맨 위로">
+    <span class="sn-code">{{ chapter.code }}</span>
+    <span class="sn-title">{{ chapter.title }}</span>
+</button>
 
 <div class="detail-wrapper">
     <!-- Main Content -->
@@ -2040,6 +2094,22 @@ document.addEventListener('DOMContentLoaded', function() {
                 window.MathJax && MathJax.typesetPromise) {
                 MathJax.typesetPromise([item]).catch(function () {});
             }
+        });
+    })();
+
+    // 고정 이름 띠: 제목이 화면 위로 사라졌을 때만 보인다
+    (function () {
+        var bar = document.getElementById('stickyName');
+        var title = document.querySelector('.content-header .chapter-title');
+        if (!bar || !title || !window.IntersectionObserver) return;
+        // 본문 상자의 움직임(animation)에 끌려가지 않게 body 바로 밑에 둔다
+        document.body.appendChild(bar);
+        new IntersectionObserver(function (entries) {
+            var e = entries[entries.length - 1];
+            bar.classList.toggle('show', !e.isIntersecting && e.boundingClientRect.bottom <= 0);
+        }).observe(title);
+        bar.addEventListener('click', function () {
+            title.scrollIntoView({ behavior: 'smooth', block: 'center' });
         });
     })();
 
