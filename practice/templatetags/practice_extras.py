@@ -11,6 +11,28 @@ def get_item(dictionary, key):
     return dictionary.get(key)
 
 
+def _split_question(text):
+    """물음과 그 뒤에 딸린 〈보기〉·ㄱㄴㄷ 내용을 나눈다. '(단, …)' 단서는 물음에 붙인다."""
+    import re
+
+    m = re.match(r'.{6,}?\?(?:\s*\(단[^()]*\))?', text)
+    if not m:
+        return text, ''
+    return m.group(0).strip(), text[m.end():].strip()
+
+
+@register.filter
+def question_extra(value):
+    """문제 목록에서 물음 다음 줄에 보여 줄 〈보기〉 내용. 없으면 빈 글자."""
+    import re
+
+    extra = _split_question(plain_text(value))[1]
+    extra = re.sub(r'^[〈\[]\s*보\s*기\s*[〉\]]\s*', '', extra)
+    if len(extra) > 200:
+        extra = extra[:200].rstrip() + '…'
+    return extra
+
+
 @register.filter
 def topic_bold(value):
     """문제 미리보기에서 무엇을 묻는지(주제)를 굵게 만든다.
@@ -27,6 +49,9 @@ def topic_bold(value):
     if not text:
         return ''
 
+    # 물음 뒤에 딸린 〈보기〉 내용은 question_extra 가 다음 줄에 따로 보여 준다
+    text = _split_question(text)[0]
+
     # 너무 길면 자른다 (자른 뒤에 굵게 해야 태그가 깨지지 않는다)
     if len(text) > 80:
         text = text[:80].rstrip() + '…'
@@ -36,6 +61,7 @@ def topic_bold(value):
         '에 대한 설명', '에 관한 설명', '에 대한 내용', '에 관한 내용',
         '의 연결이', '의 연결로', '에 해당하는', '으로 옳', '로 옳',
         '으로 바르게', '로 바르게', '을 순서대로', '를 순서대로',
+        '을 모두 고른', '를 모두 고른', '만을 고른', '를 특징으로 하는', '을 특징으로 하는',
         '이 아닌 것', '가 아닌 것', '은 것은?', '는 것은?',
     ]
     best = None

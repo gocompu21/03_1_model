@@ -653,6 +653,9 @@
         overflow-wrap: anywhere;
     }
 
+    /* 물음 뒤에 딸린 〈보기〉는 다음 줄에 */
+    .question-preview .q-extra { display: block; color: #444; font-size: 0.94em; }
+
     /* 무엇을 묻는 문제인지 (주제) — 굵게 + 밑줄 */
     .question-preview .q-topic {
         color: #1a4a2e;
@@ -1468,7 +1471,7 @@
                 {% for q in questions %}
                 <li class="question-item">
                     <span class="question-number">{{ q.number }})</span>
-                    <span class="question-preview">{{ q.content|topic_bold }}</span>
+                    <span class="question-preview">{{ q.content|topic_bold }}{% with extra=q.content|question_extra %}{% if extra %}<span class="q-extra">{{ extra }}</span>{% endif %}{% endwith %}</span>
                 </li>
                 {% endfor %}
             </ul>
@@ -1491,7 +1494,7 @@
                     {% for q in row.questions %}
                     <li class="question-item">
                         <span class="question-number">{{ forloop.counter }})</span>
-                        <span class="question-preview">{{ q.content|topic_bold }}<span class="exam-ref">({{ q.badge }})</span></span>
+                        <span class="question-preview">{{ q.content|topic_bold }}<span class="exam-ref">({{ q.badge }})</span>{% with extra=q.content|question_extra %}{% if extra %}<span class="q-extra">{{ extra }}</span>{% endif %}{% endwith %}</span>
                     </li>
                     {% endfor %}
                 </ul>
