@@ -1057,11 +1057,11 @@
     }
     /* 바로 질문하기 */
     .ask-input {
-        display: block;
-        width: 100%;
+        flex: 1;
+        min-width: 0;
         box-sizing: border-box;
-        min-height: 64px;
-        margin-bottom: 8px;
+        height: 44px;
+        min-height: 44px;
         padding: 10px 12px;
         border: 1px solid #ccc;
         border-radius: 8px;
@@ -1075,8 +1075,9 @@
         border-color: #2d6a4f;
         box-shadow: 0 0 0 2px rgba(45, 106, 79, 0.15);
     }
-    .ask-row { display: flex; justify-content: flex-end; }
-    .ask-row .link-search-btn { padding: 9px 22px; }
+    /* 질문 칸 오른쪽에 단추를 붙인다. 칸을 늘려도 단추는 위쪽에 남는다 */
+    .ask-row { display: flex; gap: 8px; align-items: flex-start; }
+    .ask-row .link-search-btn { height: 44px; padding: 0 20px; flex-shrink: 0; }
     .ask-row .link-search-btn:disabled { opacity: 0.5; cursor: default; }
     .ask-choice {
         display: flex;
@@ -1391,10 +1392,10 @@
 
             {% if user.is_staff %}
             <div class="link-search-section">
-                <textarea id="ask-input" class="ask-input" maxlength="1000"
-                          aria-label="질문"
-                          placeholder="{{ chapter.title }}에 대해 바로 질문하세요"></textarea>
                 <div class="ask-row">
+                    <textarea id="ask-input" class="ask-input" maxlength="1000" rows="1"
+                              aria-label="질문"
+                              placeholder="{{ chapter.title }}에 대해 바로 질문하세요"></textarea>
                     <button type="button" id="ask-open" class="link-search-btn"
                             aria-expanded="false" aria-controls="ask-choice">질의하기</button>
                 </div>
@@ -1874,6 +1875,13 @@ document.addEventListener('DOMContentLoaded', function() {
     const askOpen = document.getElementById('ask-open');
     const askChoice = document.getElementById('ask-choice');
 
+    // 질문이 길어지면 칸도 따라 커진다
+    function fitAsk() {
+        askInput.style.height = '44px';
+        askInput.style.height = Math.min(askInput.scrollHeight + 2, 200) + 'px';
+    }
+    askInput.addEventListener('input', fitAsk);
+
     function showChoice(on) {
         askChoice.hidden = !on;
         askOpen.setAttribute('aria-expanded', on ? 'true' : 'false');
@@ -1932,7 +1940,8 @@ document.addEventListener('DOMContentLoaded', function() {
             const item = addLinkedItem(linked.link);
             item.classList.add('open');
             askInput.value = '';
-            setAskStatus('답을 이 목차에 연결했습니다.');
+            fitAsk();
+            setAskStatus('');
             item.scrollIntoView({behavior: 'smooth', block: 'start'});
             if (window.MathJax && MathJax.typesetPromise) {
                 MathJax.typesetPromise([item]).catch(function () {});
