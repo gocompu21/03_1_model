@@ -1190,6 +1190,24 @@
         vertical-align: -1px;
         margin-left: 3px;
     }
+    /* 비교표도 위쪽 표와 균형을 맞춘다: 글은 칸 세로 가운데, PC 글자 크기, 사진은 같은 크기의 틀 안에 자르지 않고 넣는다 */
+    .species-compare th, .species-compare td { vertical-align: middle !important; }
+    .species-compare td:has(img) { vertical-align: top !important; }
+    .species-compare td img {
+        display: block;
+        width: 220px !important; height: auto !important; max-width: 100% !important;
+        aspect-ratio: 4 / 3; object-fit: contain !important;
+        margin: 2px auto;
+        background: #eef2f6;
+        border-radius: 4px !important;
+    }
+    @media (min-width: 601px) {
+        .species-compare table { font-size: 15px !important; }
+    }
+    /* PC 에서 "이것만은 꼭" 상자의 글 시작 자리를 아래 표의 글과 맞춘다 */
+    @media (min-width: 950px) {
+        .chapter-digest span[style*="flex:0 0 84px"] { flex-basis: 161px !important; }
+    }
 </style>
 
 <!-- 페이지 배경 -->
