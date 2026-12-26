@@ -1156,6 +1156,16 @@
     @media print {
         .sticky-name { display: none; }
     }
+    /* 새 정리 본문과 비교표: 칸 세로 높이를 줄이고, 뒤 배경과 구분되게 안을 희게 한다 (칸마다 적힌 인라인 여백을 덮어쓴다. 사진 칸은 그대로) */
+    .chapter-digest table, .species-compare table { line-height: 1.4 !important; background: #fff; }
+    .chapter-digest td, .species-compare td { border-color: #a9b6c5 !important; }
+    .chapter-digest th, .species-compare th[style*="#f7fafc"] { background: #dfe8f1 !important; }
+    .chapter-digest td:not([style*="line-height:0"]), .chapter-digest th,
+    .species-compare td, .species-compare th {
+        padding-top: 4px !important;
+        padding-bottom: 4px !important;
+        border-color: #a9b6c5 !important;
+    }
 </style>
 
 <!-- 페이지 배경 -->
