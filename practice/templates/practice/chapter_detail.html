@@ -905,27 +905,65 @@
     .linked-post-item.open .lp-preview { display: none; }
     .linked-post-item.open .lp-body { display: block; }
 
-    .lp-body h3 {
-        font-size: 1.08rem; color: #1b4332; font-weight: 700;
-        margin: 24px 0 10px; padding-left: 10px;
-        border-left: 4px solid #2d6a4f; line-height: 1.4;
-    }
-    .lp-body h3:first-child { margin-top: 0; }
-    .lp-body h4 { font-size: 0.93rem; color: #2d6a4f; margin: 13px 0 6px; }
-    .lp-body p { margin: 0 0 12px; }
-    .lp-body ul, .lp-body ol { margin: 0 0 12px; padding-left: 24px; }
-    .lp-body li { margin-bottom: 8px; }
-    .lp-body li::marker { color: #2d6a4f; font-weight: 700; }
+    .lp-body h4 { font-size: 1rem; color: #1b4332; margin: 14px 0 6px; }
+    .lp-body p { margin: 0 0 10px; }
     .lp-body strong { color: #14452f; font-weight: 700; }
     .lp-body img { max-width: 100%; height: auto; border-radius: 6px; }
-    .lp-body .table-wrap { overflow-x: auto; margin: 10px 0; }
-    .lp-body table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
-    .lp-body th, .lp-body td { border: 1px solid #dde5e0; padding: 7px 10px; text-align: left; }
-    .lp-body th { background: #eaf5ee; color: #1b4332; font-weight: 700; }
+
+    /* 답을 절마다 상자로 나눈다. 상자 색은 --c 하나로 정한다 (styleQaBody 가 붙임) */
+    .qa-box { --c: #1f5f8b; border: 1.5px solid var(--c); border-radius: 10px; margin: 0 0 14px; overflow: hidden; background: #fff; }
+    .qa-box.core { --c: #1f6f4a; }
+    .qa-box.exam { --c: #b4470f; }
+    .qa-box.terms { --c: #5a4a8c; }
+    .lp-body .qa-box > h3 {
+        margin: 0; padding: 7px 14px; background: var(--c); color: #fff;
+        font-size: 1rem; font-weight: 700; line-height: 1.5;
+    }
+    .qa-in { padding: 13px 14px; }
+    .lp-body .qa-in > :last-child { margin-bottom: 0; }
+    .qa-box.core .qa-in { background: #edf7f1; }
+    .qa-box.exam .qa-in { background: #fff6ec; }
+
+    /* 번호는 항목에만 붙인다. 둘째 줄부터도 글자 자리에 맞는다 */
+    .lp-body ul, .lp-body ol { list-style: none; margin: 0 0 12px; padding: 0; }
+    .lp-body li { position: relative; margin: 0 0 10px; padding-left: 34px; }
+    .lp-body li:last-child { margin-bottom: 0; }
+    .lp-body li > p { margin: 0 0 4px; }
+    .lp-body ol > li::before {
+        content: attr(data-n); position: absolute; left: 0; top: 0.15em;
+        width: 24px; height: 24px; border-radius: 50%;
+        background: var(--c, #1f6f4a); color: #fff;
+        font-size: 0.82rem; font-weight: 700; line-height: 24px; text-align: center;
+    }
+    .lp-body ul > li { padding-left: 18px; }
+    .lp-body ul > li::before {
+        content: ''; position: absolute; left: 3px; top: 0.72em;
+        width: 7px; height: 7px; border-radius: 50%; background: var(--c, #1f6f4a);
+    }
+    .lp-body li ul, .lp-body li ol { margin: 6px 0 0; }
+    .lp-body .qa-key { display: block; color: var(--c, #14452f); }
+
+    /* 관련 용어는 이름표로 늘어놓는다 */
+    .lp-body .qa-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+    .lp-body .qa-chips > li {
+        margin: 0; padding: 4px 12px; border: 1.5px solid var(--c); border-radius: 6px;
+        background: #f4f1fb; font-size: 0.93rem; line-height: 1.5;
+    }
+    .lp-body .qa-chips > li::before { display: none; }
+    .lp-body .qa-chips strong { color: #3d3068; }
+
+    .lp-body .table-wrap { overflow-x: auto; margin: 0 0 12px; }
+    .lp-body table { border-collapse: collapse; width: 100%; font-size: 0.93rem; line-height: 1.6; background: #fff; }
+    .lp-body th, .lp-body td { border: 1px solid #b9c8c0; padding: 8px 10px; text-align: left; vertical-align: middle; }
+    .lp-body th { background: #dcebf5; color: #123f5e; font-weight: 700; text-align: center; }
+    .qa-box.core th { background: #cfe8da; color: #14452f; }
+    .qa-box.exam th { background: #fbe0c6; color: #7a2f08; }
 
     @media (max-width: 640px) {
         .lp-preview { font-size: 0.92rem; }
         .lp-body { font-size: 0.97rem; }
+        .qa-in { padding: 11px 10px; }
+        .lp-body table { min-width: 460px; }
     }
     /* 다른 목차에 이미 연결된 글임을 알리는 줄 */
     .linked-where {
@@ -1974,14 +2012,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // 최신이 위로 오도록 맨 앞에 넣는다 (목록 정렬이 -linked_at)
         var listEl = document.getElementById('linked-posts-list');
         listEl.insertBefore(item, listEl.firstElementChild);
-        // 표는 좁은 화면에서 밀려 나가므로 감싸 둔다
-        item.querySelectorAll('.lp-body table').forEach(function (t) {
-            if (t.parentNode.classList.contains('table-wrap')) return;
-            var w = document.createElement('div');
-            w.className = 'table-wrap';
-            t.parentNode.insertBefore(w, t);
-            w.appendChild(t);
-        });
+        window.styleQaBody(item.querySelector('.lp-body'));
         return item;
     }
 
@@ -2268,19 +2299,115 @@ document.addEventListener('DOMContentLoaded', function() {
     })();
 
 
-    // 관련 Q&A: 누르면 본문을 펼친다 (제목 링크와 해제 단추는 그대로)
-    (function () {
-        var list = document.querySelector('.linked-posts-card');
-        if (!list) return;
+    // 관련 Q&A 답을 절마다 색 상자로 나누고 번호를 정리한다.
+    // 저장된 글은 그대로 두고 화면에서만 바꾼다
+    window.styleQaBody = function (body) {
+        if (!body || body.dataset.styled) return;
+        body.dataset.styled = '1';
+
+        function boxKind(name) {
+            if (/시험|포인트|암기/.test(name)) return 'exam';
+            if (/관련 용어/.test(name)) return 'terms';
+            if (/핵심|기본서/.test(name)) return 'core';
+            return 'detail';
+        }
+        function newBox(name, head) {
+            var box = document.createElement('section');
+            box.className = 'qa-box ' + boxKind(name);
+            if (!head) { head = document.createElement('h3'); head.textContent = name; }
+            box.appendChild(head);
+            var inner = document.createElement('div');
+            inner.className = 'qa-in';
+            box.appendChild(inner);
+            body.appendChild(box);
+            return inner;
+        }
+
+        var nodes = Array.prototype.slice.call(body.childNodes);
+        var inner = null;
+        nodes.forEach(function (n) {
+            var isEl = n.nodeType === 1;
+            if (!isEl && !n.textContent.trim()) { n.remove(); return; }
+            var text = n.textContent.trim();
+            if (isEl && n.tagName === 'H3') {
+                // 절 번호는 뺀다. 항목 번호와 똑같이 1, 2, 3 이라 헷갈린다
+                var first = n.firstChild;
+                if (first && first.nodeType === 3) {
+                    first.nodeValue = first.nodeValue.replace(/^\s*\d+[.)]\s*/, '');
+                }
+                inner = newBox(n.textContent.trim(), n);
+                return;
+            }
+            if (isEl && text === '[기본서 내용]') {
+                n.remove();
+                inner = newBox('기본서 내용');
+                return;
+            }
+            if (isEl && n.tagName === 'HR') { n.remove(); return; }
+            (inner || (inner = newBox('답변'))).appendChild(n);
+        });
+
+        body.querySelectorAll('.qa-box').forEach(function (box) {
+            var inn = box.querySelector('.qa-in');
+            if (!inn.childNodes.length) { inn.remove(); }
+
+            // 표나 문단이 끼어 목록이 끊겨도 번호가 이어지게 한다
+            var no = 0;
+            Array.prototype.forEach.call(inn.children, function (el) {
+                if (/^H\d$/.test(el.tagName)) no = 0;
+                if (el.tagName !== 'OL') return;
+                Array.prototype.forEach.call(el.children, function (li) { li.dataset.n = ++no; });
+            });
+            inn.querySelectorAll('li ol').forEach(function (ol) {
+                Array.prototype.forEach.call(ol.children, function (li, k) { li.dataset.n = k + 1; });
+            });
+
+            // '굵은 말: 설명' 은 굵은 말을 소제목처럼 한 줄로 올린다
+            inn.querySelectorAll('li').forEach(function (li) {
+                var host = li.firstElementChild && li.firstElementChild.tagName === 'P'
+                    ? li.firstElementChild : li;
+                var kids = Array.prototype.filter.call(host.childNodes, function (x) {
+                    return x.nodeType === 1 || x.textContent.trim();
+                });
+                var key = kids[0], next = kids[1];
+                if (!key || key.nodeType !== 1 || key.tagName !== 'STRONG') return;
+                var inside = /[:：]\s*$/.test(key.textContent);
+                var after = next && next.nodeType === 3 && /^\s*(?:[:：]|\n)/.test(next.nodeValue);
+                if (!inside && !after) return;
+                if (after) next.nodeValue = next.nodeValue.replace(/^\s*[:：]\s*/, '');
+                if (inside && key.lastChild.nodeType === 3) {
+                    key.lastChild.nodeValue = key.lastChild.nodeValue.replace(/\s*[:：]\s*$/, '');
+                }
+                key.classList.add('qa-key');
+            });
+
+            // 짧은 낱말만 있는 관련 용어는 이름표로
+            if (box.classList.contains('terms')) {
+                inn.querySelectorAll(':scope > ol, :scope > ul').forEach(function (l) {
+                    var short = Array.prototype.every.call(l.children, function (li) {
+                        return li.textContent.trim().length <= 45 && !li.querySelector('.qa-key, ul, ol');
+                    });
+                    if (short) l.classList.add('qa-chips');
+                });
+            }
+        });
 
         // 표는 좁은 화면에서 밀려 나가므로 감싸 둔다
-        list.querySelectorAll('.lp-body table').forEach(function (t) {
+        body.querySelectorAll('table').forEach(function (t) {
             if (t.parentNode.classList.contains('table-wrap')) return;
             var w = document.createElement('div');
             w.className = 'table-wrap';
             t.parentNode.insertBefore(w, t);
             w.appendChild(t);
         });
+    };
+
+    // 관련 Q&A: 누르면 본문을 펼친다 (제목 링크와 해제 단추는 그대로)
+    (function () {
+        var list = document.querySelector('.linked-posts-card');
+        if (!list) return;
+
+        list.querySelectorAll('.lp-body').forEach(window.styleQaBody);
 
         list.addEventListener('click', function (e) {
             if (e.target.closest('.unlink-btn')) return;
