@@ -38,7 +38,8 @@
         {% endif %}
     {% endif %}
     <div class="next-subs">
-        <a href="{% url 'practice:chapter_detail' chapter.id %}" class="next-sub">내용 다시 보기</a>
+        {# 화면 위에 '내용보기'가 이미 있으면 뺀다 #}
+        {% if not hide_review %}<a href="{% url 'practice:chapter_detail' chapter.id %}" class="next-sub">내용 다시 보기</a>{% endif %}
         {% if exam_sets %}
             {% if next_chapter %}
             <a href="{% url 'practice:chapter_detail' next_chapter.id %}" class="next-sub">다음 목차: {{ next_chapter.code }} {{ next_chapter.title }}</a>
