@@ -937,14 +937,12 @@
     .lp-body li ul, .lp-body li ol { margin: 3px 0 0; }
     .lp-body .qa-key { display: block; color: #14452f; }
 
-    /* 관련 용어는 이름표로 늘어놓는다 */
-    .lp-body .qa-chips { display: flex; flex-wrap: wrap; gap: 8px; }
-    .lp-body .qa-chips > li {
-        margin: 0; padding: 4px 12px; border: 1px solid #a9bdb2; border-radius: 6px;
-        background: #fff; font-size: 0.93rem; line-height: 1.5;
-    }
+    /* 짧은 관련 용어는 상자 없이 가운뎃점으로 이어 쓴다 */
+    .lp-body .qa-chips > li { display: inline; margin: 0; padding: 0; }
     .lp-body .qa-chips > li::before { display: none; }
-    .lp-body .qa-chips strong { font-weight: 600; }
+    .lp-body .qa-chips > li:not(:last-child)::after { content: ' ·  '; color: #1f6f4a; font-weight: 700; }
+    .lp-body .qa-chips > li > p { display: inline; }
+    .lp-body .qa-chips strong { color: inherit; font-weight: 400; }
 
     .lp-body .table-wrap { overflow-x: auto; margin: 0 0 12px; }
     .lp-body table { border-collapse: collapse; width: 100%; font-size: 0.93rem; line-height: 1.6; background: #fff; }
@@ -1104,6 +1102,7 @@
         resize: vertical;
         outline: none;
     }
+    .ask-input::placeholder { white-space: nowrap; }
     .ask-input:focus {
         border-color: #2d6a4f;
         box-shadow: 0 0 0 2px rgba(45, 106, 79, 0.15);
