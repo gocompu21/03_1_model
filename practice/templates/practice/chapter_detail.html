@@ -863,7 +863,8 @@
        (나의 질의응답 화면과 같은 방식) */
     .linked-post-item { flex-wrap: wrap; }
     /* 누를 수 있는 곳은 제목 줄뿐이다 */
-    .linked-post-info { cursor: pointer; }
+    .linked-post-info, .linked-post-item:not(.open) { cursor: pointer; }
+    .linked-post-item:not(.open):hover { border-color: #2d6a4f; background: #f8fdf9; }
     /* 제목이 시작되는 자리(배지 폭 + 여백)에 맞춰 들여쓴다.
        왼쪽 세로선으로 제목과 내용을 눈으로 가른다 */
     .lp-preview {
@@ -2413,12 +2414,11 @@ document.addEventListener('DOMContentLoaded', function() {
 
         list.addEventListener('click', function (e) {
             if (e.target.closest('.unlink-btn')) return;
-            // 제목 줄에서만 열고 닫는다.
-            // 펼친 내용을 누를 때 접히면 글을 읽다가 사라져 불편하다
-            var head = e.target.closest('.linked-post-info');
-            if (!head) return;
-            var item = head.closest('.linked-post-item');
+            // 접혀 있으면 미리보기 두 줄까지 상자 어디를 눌러도 펼친다.
+            // 펼친 뒤에는 제목 줄에서만 접는다 (글을 읽다가 사라지지 않게)
+            var item = e.target.closest('.linked-post-item');
             if (!item) return;
+            if (item.classList.contains('open') && !e.target.closest('.linked-post-info')) return;
             // 제목이 <a> 라 그냥 두면 게시글 화면으로 넘어간다
             e.preventDefault();
             e.stopPropagation();
