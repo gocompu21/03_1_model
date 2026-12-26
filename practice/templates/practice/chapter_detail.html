@@ -906,57 +906,50 @@
 
     .lp-body h4 { font-size: 1rem; color: #1b4332; margin: 14px 0 6px; }
     .lp-body p { margin: 0 0 7px; }
-    .lp-body strong { color: #14452f; font-weight: 700; }
+    .lp-body strong { color: #111; font-weight: 700; }
     .lp-body img { max-width: 100%; height: auto; border-radius: 6px; }
 
-    /* 답을 절마다 상자로 나눈다. 상자 색은 --c 하나로 정한다 (styleQaBody 가 붙임) */
-    .qa-box { --c: #1f5f8b; border: 1.5px solid var(--c); border-radius: 10px; margin: 0 0 10px; overflow: hidden; background: #fff; }
-    .qa-box.core { --c: #1f6f4a; }
-    .qa-box.exam { --c: #b4470f; }
-    .qa-box.terms { --c: #5a4a8c; }
+    /* 답을 절마다 상자로 나눈다. (styleQaBody 가 붙임)
+       색은 초록 한 가지로 차분하게 두고, 시험 포인트 제목에만 출제 포인트와 같은 노랑을 쓴다 */
+    .qa-box { border: 1px solid #b9c8c0; border-radius: 8px; margin: 0 0 10px; overflow: hidden; background: #fff; }
     .lp-body .qa-box > h3 {
-        margin: 0; padding: 5px 14px; background: var(--c); color: #fff;
+        margin: 0; padding: 5px 14px; background: #e6f0ea; color: #14452f;
         font-size: 1rem; font-weight: 700; line-height: 1.5;
     }
     .qa-in { padding: 9px 14px; }
     .lp-body .qa-in > :last-child { margin-bottom: 0; }
-    .qa-box.core .qa-in { background: #edf7f1; }
-    .qa-box.exam .qa-in { background: #fff6ec; }
+    .lp-body .qa-box.exam > h3 { background: #fff3d1; color: #6b4600; }
 
     /* 번호는 항목에만 붙인다. 둘째 줄부터도 글자 자리에 맞는다 */
     .lp-body ul, .lp-body ol { list-style: none; margin: 0 0 12px; padding: 0; }
-    .lp-body li { position: relative; margin: 0 0 5px; padding-left: 34px; }
+    .lp-body li { position: relative; margin: 0 0 5px; padding-left: 26px; }
     .lp-body li:last-child { margin-bottom: 0; }
     .lp-body li > p { margin: 0 0 4px; }
     .lp-body ol > li::before {
-        content: attr(data-n); position: absolute; left: 0; top: 0.05em;
-        width: 24px; height: 24px; border-radius: 50%;
-        background: var(--c, #1f6f4a); color: #fff;
-        font-size: 0.82rem; font-weight: 700; line-height: 24px; text-align: center;
+        content: attr(data-n) ')'; position: absolute; left: 0; top: 0;
+        color: #1f6f4a; font-weight: 700;
     }
     .lp-body ul > li { padding-left: 18px; }
     .lp-body ul > li::before {
-        content: ''; position: absolute; left: 3px; top: 0.72em;
-        width: 7px; height: 7px; border-radius: 50%; background: var(--c, #1f6f4a);
+        content: ''; position: absolute; left: 4px; top: 0.7em;
+        width: 5px; height: 5px; border-radius: 50%; background: #1f6f4a;
     }
     .lp-body li ul, .lp-body li ol { margin: 3px 0 0; }
-    .lp-body .qa-key { display: block; color: var(--c, #14452f); }
+    .lp-body .qa-key { display: block; color: #14452f; }
 
     /* 관련 용어는 이름표로 늘어놓는다 */
     .lp-body .qa-chips { display: flex; flex-wrap: wrap; gap: 8px; }
     .lp-body .qa-chips > li {
-        margin: 0; padding: 4px 12px; border: 1.5px solid var(--c); border-radius: 6px;
-        background: #f4f1fb; font-size: 0.93rem; line-height: 1.5;
+        margin: 0; padding: 4px 12px; border: 1px solid #a9bdb2; border-radius: 6px;
+        background: #fff; font-size: 0.93rem; line-height: 1.5;
     }
     .lp-body .qa-chips > li::before { display: none; }
-    .lp-body .qa-chips strong { color: #3d3068; }
+    .lp-body .qa-chips strong { font-weight: 600; }
 
     .lp-body .table-wrap { overflow-x: auto; margin: 0 0 12px; }
     .lp-body table { border-collapse: collapse; width: 100%; font-size: 0.93rem; line-height: 1.6; background: #fff; }
     .lp-body th, .lp-body td { border: 1px solid #b9c8c0; padding: 8px 10px; text-align: left; vertical-align: middle; }
-    .lp-body th { background: #dcebf5; color: #123f5e; font-weight: 700; text-align: center; }
-    .qa-box.core th { background: #cfe8da; color: #14452f; }
-    .qa-box.exam th { background: #fbe0c6; color: #7a2f08; }
+    .lp-body th { background: #e6f0ea; color: #14452f; font-weight: 700; text-align: center; }
 
     @media (max-width: 640px) {
         .lp-preview { font-size: 0.92rem; }
