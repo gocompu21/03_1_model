@@ -44,6 +44,16 @@ def topic_bold(value):
         if i > 1 and (best is None or i < best):
             best = i
 
+    if best is None:
+        # '~방제 방법으로 가장 적절한 것은?' 처럼 뒤쪽이 상투적인 말일 때
+        m = re.search(
+            r'(?:으로|로|중에서|에서|중|과|와)?\s*'
+            r'(?:가장 (?:적절|적합|알맞|거리가 먼|옳|올바|효과적인 것|관계가 먼|관련이 없)|'
+            r'거리가 먼|(?:올)?바르게 (?:연결|짝지|나열|설명)|잘 설명한|보기 어려운)'
+            r'[^?]{0,14}\?', text)
+        if m and m.start() > 1:
+            best = m.start()
+
     if best:
         head, tail = text[:best], text[best:]
     else:
