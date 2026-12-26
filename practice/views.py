@@ -423,6 +423,22 @@ def _chapter_exam_sets(chapter):
     return rows
 
 
+# 기본서 질의에 쓰는 지식 저장소 이름. 농약학은 수목관리학 저장소에 들어 있다
+TEXTBOOK_STORES = {
+    '수목생리학': '수목생리학',
+    '수목병리학': '수목병리학',
+    '수목해충학': '수목해충학',
+    '산림토양학': '산림토양학',
+    '수목관리학': '수목관리학',
+    '농약학': '수목관리학',
+}
+
+
+def _textbook_store(chapter):
+    """이 목차가 속한 과목의 기본서 저장소. 없으면 빈 글자"""
+    return TEXTBOOK_STORES.get(str(chapter.book.subject), '')
+
+
 @login_required
 def chapter_detail(request, chapter_id):
     """목차 컨텐츠 상세 보기"""
@@ -489,6 +505,7 @@ def chapter_detail(request, chapter_id):
         'siblings': nearby_chapters,  # 이름은 그대로 유지 (템플릿 호환)
         'linked_posts': linked_posts,
         'exam_sets': exam_sets,
+        'ask_store': _textbook_store(chapter),
     })
 
 

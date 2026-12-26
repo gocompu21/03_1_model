@@ -114,8 +114,14 @@ def api_ask(request):
                 f"DEBUG: Store '{target_store}' ready. Files: {manager.stores[target_store]}"
             )
 
+            from practice.models import question_with_chapter
+
+            query_text = question_with_chapter(
+                user_input, request.POST.get("chapter_id")
+            )
+
             # Query the store
-            raw_text = manager.query_store(target_store, user_input)
+            raw_text = manager.query_store(target_store, query_text)
 
             # Check for stale cache or empty store response
             if (
@@ -128,14 +134,20 @@ def api_ask(request):
                 manager.sync_all_stores()
 
                 # Retry Query
-                raw_text = manager.query_store(target_store, user_input)
+                raw_text = manager.query_store(target_store, query_text)
+
+            # query_store 는 실패해도 글자로 돌려준다. 오류를 게시판에 올리지 않는다
+            is_success = not raw_text.startswith(
+                ("Error querying", "No valid (ACTIVE)", "Store ", "API Key not set")
+            )
+            post_id = None
 
             # Save History
             history = NotebookHistory.objects.create(
                 user=request.user,
                 user_input=user_input,
                 ai_response=raw_text,  # Save raw markdown
-                is_success=True,
+                is_success=is_success,
                 subject=target_store,
             )
 
@@ -144,8 +156,10 @@ def api_ask(request):
             # 'nl2br' converts newlines to <br> tags.
             html_content = markdown.markdown(raw_text, extensions=["extra", "nl2br"])
 
-            # Auto-create BBS Post
+            # Auto-create BBS Post - 실패한 응답은 게시하지 않음
             try:
+                if not is_success:
+                    raise RuntimeError(raw_text[:200])
                 from bbs.models import Post, PostType
 
                 # Format content for Wysiwyg (Summernote)
@@ -154,12 +168,13 @@ def api_ask(request):
                 # 과목명으로 PostType 생성
                 post_type, _ = PostType.objects.get_or_create(name=target_store)
 
-                Post.objects.create(
+                post = Post.objects.create(
                     author=request.user,
                     title=user_input[:200],
                     content=bbs_content,
                     type=post_type,
                 )
+                post_id = post.id
             except Exception as e:
                 print(f"DEBUG: Failed to auto-create BBS post: {e}")
 
@@ -168,6 +183,8 @@ def api_ask(request):
                     "response_text": html_content,
                     "user_input": user_input,
                     "history_id": history.id,
+                    "is_success": is_success,
+                    "post_id": post_id,
                 }
             )
 

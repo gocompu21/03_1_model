@@ -167,6 +167,20 @@ class ChapterContent(models.Model):
         return f"{self.chapter.code} {self.chapter.title} - 컨텐츠"
 
 
+def question_with_chapter(question, chapter_id):
+    """목차 화면에서 온 질문이면 어느 목차인지 앞에 적어 준다.
+
+    "월동태는?" 처럼 짧게 물어도 무엇에 대한 질문인지 알 수 있게 한다.
+    저장하는 질문(제목)은 사용자가 쓴 그대로 둔다.
+    """
+    try:
+        chapter = Chapter.objects.select_related('book').get(pk=int(chapter_id))
+    except (TypeError, ValueError, Chapter.DoesNotExist):
+        return question
+    return "('%s' 과목의 '%s' 목차를 보며 하는 질문입니다. 다른 대상을 밝히지 않았으면 이 목차에 대한 질문으로 보고 답하세요.)\n%s" % (
+        chapter.book.subject, chapter.title, question)
+
+
 class ChapterPost(models.Model):
     """목차와 BBS 게시글 연결"""
     chapter = models.ForeignKey(

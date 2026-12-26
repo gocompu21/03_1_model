@@ -267,8 +267,13 @@ def chat_api(request):
         if not user_input:
             return JsonResponse({"error": "No input provided"}, status=400)
 
+        from practice.models import question_with_chapter
+
         start_time = time.time()
-        response_text, is_success = _ask_tree_doctor(user_input, images)
+        response_text, is_success = _ask_tree_doctor(
+            question_with_chapter(user_input, request.POST.get("chapter_id")), images
+        )
+        post_id = None
 
         end_time = time.time()
         response_time = end_time - start_time
@@ -297,6 +302,7 @@ def chat_api(request):
                     content=_photos_html(chat_images) + str(response_text),
                     type=post_type,
                 )
+                post_id = p.id
                 with open("debug_chat_log.txt", "a", encoding="utf-8") as f:
                     f.write(f"Success: Created Post {p.id}\n")
             except Exception as e:
@@ -311,6 +317,8 @@ def chat_api(request):
                 "response_time": response_time,
                 "created_at": history.created_at.strftime("%m/%d %H:%M"),
                 "history_id": history.id,
+                "is_success": is_success,
+                "post_id": post_id,
                 "image_urls": [ci.image.url for ci in chat_images],
             }
         )

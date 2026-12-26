@@ -1055,6 +1055,56 @@
     .link-search-btn:hover {
         background: linear-gradient(135deg, #1b4332, #2d6a4f);
     }
+    /* 바로 질문하기 */
+    .ask-input {
+        display: block;
+        width: 100%;
+        box-sizing: border-box;
+        min-height: 64px;
+        margin-bottom: 8px;
+        padding: 10px 12px;
+        border: 1px solid #ccc;
+        border-radius: 8px;
+        font: inherit;
+        font-size: 0.95rem;
+        line-height: 1.5;
+        resize: vertical;
+        outline: none;
+    }
+    .ask-input:focus {
+        border-color: #2d6a4f;
+        box-shadow: 0 0 0 2px rgba(45, 106, 79, 0.15);
+    }
+    .ask-row { display: flex; justify-content: flex-end; }
+    .ask-row .link-search-btn { padding: 9px 22px; }
+    .ask-row .link-search-btn:disabled { opacity: 0.5; cursor: default; }
+    .ask-choice {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: flex-end;
+        margin-top: 8px;
+    }
+    .ask-choice[hidden] { display: none; }
+    .ask-choice-label { color: #444; font-size: 0.9rem; margin-right: 4px; }
+    .ask-btn {
+        background: #fff;
+        color: #1b4332;
+        border: 1.5px solid #2d6a4f;
+        border-radius: 8px;
+        padding: 8px 16px;
+        font-size: 0.9rem;
+        font-weight: 600;
+        cursor: pointer;
+    }
+    .ask-btn:hover { background: #eaf5ee; }
+    .ask-status { margin-top: 8px; font-size: 0.9rem; color: #2d6a4f; }
+    .ask-status:empty { display: none; }
+    .ask-status.err { color: #b3261e; }
+    .link-old { margin-top: 14px; }
+    .link-old summary { cursor: pointer; color: #555; font-size: 0.88rem; margin-bottom: 8px; }
+
     .search-results {
         max-height: 300px;
         overflow-y: auto;
@@ -1341,6 +1391,24 @@
 
             {% if user.is_staff %}
             <div class="link-search-section">
+                <textarea id="ask-input" class="ask-input" maxlength="1000"
+                          aria-label="질문"
+                          placeholder="{{ chapter.title }}에 대해 바로 질문하세요"></textarea>
+                <div class="ask-row">
+                    <button type="button" id="ask-open" class="link-search-btn"
+                            aria-expanded="false" aria-controls="ask-choice">질의하기</button>
+                </div>
+                <div id="ask-choice" class="ask-choice" hidden>
+                    <span class="ask-choice-label">어디에 물어볼까요?</span>
+                    <button type="button" class="ask-btn" data-kind="doctor">🌳 주치의</button>
+                    {% if ask_store %}
+                    <button type="button" class="ask-btn" data-kind="book">📖 기본서 ({{ ask_store }})</button>
+                    {% endif %}
+                </div>
+                <div id="ask-status" class="ask-status" role="status"></div>
+
+                <details class="link-old" id="link-old">
+                <summary>이미 있는 글 찾아 연결하기</summary>
                 <div class="link-search-row">
                     <input type="text" id="post-search-input" class="link-search-input"
                            placeholder="게시글 제목 검색..." autocomplete="off">
@@ -1348,6 +1416,7 @@
                     <button class="link-search-btn" style="background:linear-gradient(135deg,#666,#888);" onclick="resetBbsList()">전체</button>
                 </div>
                 <div id="bbs-list" class="search-results" style="max-height:340px;"></div>
+                </details>
             </div>
             {% endif %}
         </div>
@@ -1792,8 +1861,121 @@ document.addEventListener('DOMContentLoaded', function() {
     let hasMore = false;
     let isLoading = false;
 
-    // 페이지 로드 시 최신 게시글 목록 자동 로드
-    loadBbsPosts(false);
+    // 펼쳤을 때 최신 게시글 목록을 불러온다
+    document.getElementById('link-old').addEventListener('toggle', function () {
+        if (!this.open) return;
+        currentOffset = 0;
+        loadBbsPosts(false);
+    });
+
+    // ----- 바로 질문하기: 답을 받아 글로 남기고 이 목차에 연결한다 -----
+    const askInput = document.getElementById('ask-input');
+    const askStatus = document.getElementById('ask-status');
+    const askOpen = document.getElementById('ask-open');
+    const askChoice = document.getElementById('ask-choice');
+
+    function showChoice(on) {
+        askChoice.hidden = !on;
+        askOpen.setAttribute('aria-expanded', on ? 'true' : 'false');
+    }
+    // 질의하기를 누르면 주치의와 기본서 중에서 고르게 한다
+    askOpen.addEventListener('click', function () {
+        if (!askInput.value.trim()) {
+            setAskStatus('질문을 먼저 적어 주세요.', true);
+            askInput.focus();
+            return;
+        }
+        setAskStatus('');
+        showChoice(askChoice.hidden);
+    });
+
+    function setAskStatus(msg, isErr) {
+        askStatus.textContent = msg;
+        askStatus.classList.toggle('err', !!isErr);
+    }
+
+    async function askNow(kind) {
+        const q = askInput.value.trim();
+        if (!q) { askInput.focus(); return; }
+        showChoice(false);
+        askOpen.disabled = true;
+        setAskStatus('답을 찾고 있습니다. 30초쯤 걸릴 수 있습니다…');
+        try {
+            const fd = new FormData();
+            fd.append('user_input', q);
+            fd.append('chapter_id', '{{ chapter.id }}');
+            if (kind === 'book') fd.append('store_name', '{{ ask_store|escapejs }}');
+            const url = kind === 'book'
+                ? `{% url 'notebook:api_ask' %}` : `{% url 'chat:api_ask' %}`;
+            const resp = await fetch(url, {
+                method: 'POST', headers: {'X-CSRFToken': csrfToken}, body: fd,
+            });
+            const data = await resp.json();
+            if (!data.post_id) {
+                setAskStatus('답을 받지 못했습니다. 잠시 뒤 다시 질문해 주세요.', true);
+                return;
+            }
+            if (kind === 'book' && /관련 내용을 찾을 수 없습니다/.test(data.response_text || '')) {
+                setAskStatus('기본서에서 답을 찾지 못해 연결하지 않았습니다. 주치의에게 물어보세요.', true);
+                return;
+            }
+            const lf = new FormData();
+            lf.append('post_id', data.post_id);
+            const lr = await fetch(`{% url 'practice:api_link_post' chapter.id %}`, {
+                method: 'POST', headers: {'X-CSRFToken': csrfToken}, body: lf,
+            });
+            const linked = await lr.json();
+            if (!linked.success) {
+                setAskStatus('답은 받았지만 연결하지 못했습니다. 아래 "이미 있는 글 찾아 연결하기"에서 연결해 주세요.', true);
+                return;
+            }
+            const item = addLinkedItem(linked.link);
+            item.classList.add('open');
+            askInput.value = '';
+            setAskStatus('답을 이 목차에 연결했습니다.');
+            item.scrollIntoView({behavior: 'smooth', block: 'start'});
+            if (window.MathJax && MathJax.typesetPromise) {
+                MathJax.typesetPromise([item]).catch(function () {});
+            }
+        } catch (err) {
+            setAskStatus('답을 끝까지 받지 못했습니다. 글은 만들어졌을 수 있으니 아래 "이미 있는 글 찾아 연결하기"에서 확인해 주세요.', true);
+        } finally {
+            askOpen.disabled = false;
+        }
+    }
+    askChoice.querySelectorAll('.ask-btn')
+        .forEach(b => b.addEventListener('click', () => askNow(b.dataset.kind)));
+
+    // 연결한 글을 목록 맨 위에 넣는다
+    function addLinkedItem(lk) {
+        const noMsg = document.getElementById('no-linked-posts');
+        if (noMsg) noMsg.remove();
+        const typeTag = lk.type ? `<span class="linked-post-type">${lk.type}</span>` : '';
+        const item = document.createElement('div');
+        item.className = 'linked-post-item';
+        item.dataset.postId = lk.post_id;
+        // 화면에 이미 있는 항목과 같은 구조로 만든다.
+        // 제목만 넣으면 미리보기와 펼칠 본문이 없어 다른 항목과 어긋난다
+        item.innerHTML = `<div class="linked-post-info">
+            ${typeTag}<a href="/bbs/${lk.post_id}/">${lk.title}</a>
+        </div><button class="unlink-btn" onclick="unlinkPost(${lk.post_id})">해제</button>
+        <div class="lp-preview"></div><div class="lp-body"></div>`;
+        // 본문에 백틱이 들어 있으면 문자열이 깨지므로 따로 넣는다
+        item.querySelector('.lp-preview').innerHTML = lk.preview || '';
+        item.querySelector('.lp-body').innerHTML = lk.content || '';
+        // 최신이 위로 오도록 맨 앞에 넣는다 (목록 정렬이 -linked_at)
+        var listEl = document.getElementById('linked-posts-list');
+        listEl.insertBefore(item, listEl.firstElementChild);
+        // 표는 좁은 화면에서 밀려 나가므로 감싸 둔다
+        item.querySelectorAll('.lp-body table').forEach(function (t) {
+            if (t.parentNode.classList.contains('table-wrap')) return;
+            var w = document.createElement('div');
+            w.className = 'table-wrap';
+            t.parentNode.insertBefore(w, t);
+            w.appendChild(t);
+        });
+        return item;
+    }
 
     // Enter 키로 검색
     searchInput.addEventListener('keydown', function(e) {
@@ -1898,33 +2080,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (data.success) {
                 btn.textContent = '연결됨';
                 btn.closest('.search-result-item').classList.add('already-linked');
-                const noMsg = document.getElementById('no-linked-posts');
-                if (noMsg) noMsg.remove();
-                const lk = data.link;
-                const typeTag = lk.type ? `<span class="linked-post-type">${lk.type}</span>` : '';
-                const item = document.createElement('div');
-                item.className = 'linked-post-item';
-                item.dataset.postId = lk.post_id;
-                // 화면에 이미 있는 항목과 같은 구조로 만든다.
-                // 제목만 넣으면 미리보기와 펼칠 본문이 없어 다른 항목과 어긋난다
-                item.innerHTML = `<div class="linked-post-info">
-                    ${typeTag}<a href="/bbs/${lk.post_id}/">${lk.title}</a>
-                </div><button class="unlink-btn" onclick="unlinkPost(${lk.post_id})">해제</button>
-                <div class="lp-preview"></div><div class="lp-body"></div>`;
-                // 본문에 백틱이 들어 있으면 문자열이 깨지므로 따로 넣는다
-                item.querySelector('.lp-preview').innerHTML = lk.preview || '';
-                item.querySelector('.lp-body').innerHTML = lk.content || '';
-                // 최신이 위로 오도록 맨 앞에 넣는다 (목록 정렬이 -linked_at)
-                var listEl = document.getElementById('linked-posts-list');
-                listEl.insertBefore(item, listEl.firstElementChild);
-                // 표는 좁은 화면에서 밀려 나가므로 감싸 둔다
-                item.querySelectorAll('.lp-body table').forEach(function (t) {
-                    if (t.parentNode.classList.contains('table-wrap')) return;
-                    var w = document.createElement('div');
-                    w.className = 'table-wrap';
-                    t.parentNode.insertBefore(w, t);
-                    w.appendChild(t);
-                });
+                addLinkedItem(data.link);
                 updateBadge(1);
             } else {
                 alert(data.error || '연결에 실패했습니다.');
@@ -2138,7 +2294,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 if (pid) {
                     fetch('/practice/api/post/' + pid + '/hit/', {
                         method: 'POST',
-                        headers: {'X-CSRFToken': csrfToken}
+                        headers: {'X-CSRFToken': '{{ csrf_token }}'}
                     }).catch(function () {});
                 }
             }
