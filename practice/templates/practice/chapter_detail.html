@@ -872,64 +872,51 @@
         flex-basis: 100%;
         width: 100%;
         box-sizing: border-box;
-        font-size: 0.87rem;
-        color: #666;
-        line-height: 1.6;
-        margin: 6px 0 2px 0;
-        padding-left: 12px;
-        margin-left: 3.6em;
-        border-left: 2px solid #e3ece6;
-        word-break: break-word;
+        font-size: 0.95rem;
+        color: #333;
+        line-height: 1.7;
+        margin: 4px 0 0;
+        padding: 0;
+        word-break: keep-all;
+        overflow-wrap: anywhere;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        overflow: hidden;
     }
-    .lp-preview .pv-head {
-        display: inline-block;
-        background: #eaf5ee;
-        color: #1b4332;
-        font-weight: 700;
-        font-size: 0.78rem;
-        padding: 1px 8px;
-        border-radius: 4px;
-        margin-right: 7px;
-    }
-    .lp-preview strong, .lp-preview b { color: #2d4a3a; font-weight: 700; }
-    .lp-preview em, .lp-preview i { color: #40684f; }
+    /* 접었을 때는 소제목 배지 없이 내용만 두 줄 보여 준다 */
+    .lp-preview .pv-head { display: none; }
+    .lp-preview strong, .lp-preview b { font-weight: 600; }
 
     .lp-body {
         display: none;
         flex-basis: 100%;
         width: 100%;
         box-sizing: border-box;
-        font-size: 0.9rem;
-        color: #333;
-        line-height: 1.75;
-        margin: 6px 0 8px 3.6em;
-        padding: 10px 0 0 14px;
-        border-left: 2px solid #cfe0d5;
-        word-break: break-word;
+        font-size: 1rem;
+        color: #222;
+        line-height: 1.8;
+        margin: 10px 0 4px;
+        padding: 14px 0 0;
+        border-top: 1px solid #dbe5df;
+        word-break: keep-all;
+        overflow-wrap: anywhere;
     }
     .linked-post-item.open .lp-preview { display: none; }
     .linked-post-item.open .lp-body { display: block; }
 
     .lp-body h3 {
-        font-size: 0.97rem; color: #1b4332; font-weight: 700;
-        margin: 16px 0 8px; padding-left: 10px;
+        font-size: 1.08rem; color: #1b4332; font-weight: 700;
+        margin: 24px 0 10px; padding-left: 10px;
         border-left: 4px solid #2d6a4f; line-height: 1.4;
     }
     .lp-body h3:first-child { margin-top: 0; }
     .lp-body h4 { font-size: 0.93rem; color: #2d6a4f; margin: 13px 0 6px; }
-    .lp-body p { margin: 0 0 9px; }
-    .lp-body ul, .lp-body ol { margin: 0 0 10px; padding-left: 20px; }
-    .lp-body li { margin-bottom: 6px; }
+    .lp-body p { margin: 0 0 12px; }
+    .lp-body ul, .lp-body ol { margin: 0 0 12px; padding-left: 24px; }
+    .lp-body li { margin-bottom: 8px; }
     .lp-body li::marker { color: #2d6a4f; font-weight: 700; }
-    .lp-body strong {
-        color: #14452f; font-weight: 700;
-        background: linear-gradient(#eaf5ee, #eaf5ee);
-        background-size: 100% 0.45em;
-        background-position: 0 88%;
-        background-repeat: no-repeat;
-        box-decoration-break: clone;
-        -webkit-box-decoration-break: clone;
-    }
+    .lp-body strong { color: #14452f; font-weight: 700; }
     .lp-body img { max-width: 100%; height: auto; border-radius: 6px; }
     .lp-body .table-wrap { overflow-x: auto; margin: 10px 0; }
     .lp-body table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
@@ -937,7 +924,8 @@
     .lp-body th { background: #eaf5ee; color: #1b4332; font-weight: 700; }
 
     @media (max-width: 640px) {
-        .lp-preview, .lp-body { margin-left: 0.6em; }
+        .lp-preview { font-size: 0.92rem; }
+        .lp-body { font-size: 0.97rem; }
     }
     /* 다른 목차에 이미 연결된 글임을 알리는 줄 */
     .linked-where {
@@ -946,7 +934,7 @@
         margin-top: 3px;
     }
     .linked-posts-card {
-        background: rgba(255, 255, 255, 0.95);
+        background: #fff;
         border-radius: 16px;
         padding: 25px 30px;
         box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
@@ -969,27 +957,36 @@
         display: flex;
         justify-content: space-between;
         align-items: center;
-        padding: 2px 10px;
+        padding: 14px 0;
         line-height: 1.5;
-        border-bottom: 1px solid #eee;
+        border-bottom: 1px solid #d5ded9;
     }
     .linked-post-item:last-child { border-bottom: none; }
-    .linked-post-item:hover { background: #f8fdf9; }
+    /* 오른쪽 화살표로 누르면 펼쳐진다는 것을 알린다 */
+    .linked-post-info::after {
+        content: '';
+        flex-shrink: 0;
+        align-self: center;
+        width: 8px;
+        height: 8px;
+        margin: 0 6px 4px 12px;
+        border-right: 2px solid #2d6a4f;
+        border-bottom: 2px solid #2d6a4f;
+        transform: rotate(45deg);
+    }
+    .linked-post-item.open .linked-post-info::after { margin: 4px 6px 0 12px; transform: rotate(-135deg); }
+    .linked-post-info:hover a { color: #2d6a4f; }
     .linked-post-info { flex: 1; display: flex; align-items: baseline; }
     .linked-post-info .linked-post-type { flex-shrink: 0; }
     .linked-post-info a { flex: 1; }
     .linked-post-info a {
-        color: #333;
-        text-decoration: underline;
-        text-underline-offset: 3px;
-        text-decoration-thickness: 1px;
-        text-decoration-color: #b9cfc2;
-        font-weight: 600;
-        font-size: 0.95rem;
-    }
-    .linked-post-info a:hover {
-        color: #2d6a4f;
-        text-decoration-color: #2d6a4f;
+        color: #111;
+        text-decoration: none;
+        font-weight: 700;
+        font-size: 1.05rem;
+        line-height: 1.5;
+        word-break: keep-all;
+        overflow-wrap: anywhere;
     }
     /* 펼친 항목의 제목은 진하게 남겨 어디를 폈는지 알 수 있게 */
     .linked-post-item.open .linked-post-info a { color: #1b4332; }
@@ -1060,8 +1057,9 @@
         flex: 1;
         min-width: 0;
         box-sizing: border-box;
-        height: 44px;
-        min-height: 44px;
+        height: 46px;
+        min-height: 46px;
+        overflow-y: hidden;
         padding: 10px 12px;
         border: 1px solid #ccc;
         border-radius: 8px;
@@ -1077,7 +1075,7 @@
     }
     /* 질문 칸 오른쪽에 단추를 붙인다. 칸을 늘려도 단추는 위쪽에 남는다 */
     .ask-row { display: flex; gap: 8px; align-items: flex-start; }
-    .ask-row .link-search-btn { height: 44px; padding: 0 20px; flex-shrink: 0; }
+    .ask-row .link-search-btn { height: 46px; padding: 0 20px; flex-shrink: 0; }
     .ask-row .link-search-btn:disabled { opacity: 0.5; cursor: default; }
     .ask-choice {
         display: flex;
@@ -1144,8 +1142,8 @@
         }
         .linked-posts-header { padding-bottom: 6px; margin-bottom: 8px; }
         .linked-posts-title { font-size: 0.9rem; }
-        .linked-post-item { padding: 2px 6px; }
-        .linked-post-info a { font-size: 0.9rem; }
+        .linked-post-item { padding: 12px 0; }
+        .linked-post-info a { font-size: 1rem; }
         .link-search-row { flex-direction: column; }
     }
 
@@ -1877,8 +1875,9 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // 질문이 길어지면 칸도 따라 커진다
     function fitAsk() {
-        askInput.style.height = '44px';
+        askInput.style.height = '46px';
         askInput.style.height = Math.min(askInput.scrollHeight + 2, 200) + 'px';
+        askInput.style.overflowY = askInput.scrollHeight > 200 ? 'auto' : 'hidden';
     }
     askInput.addEventListener('input', fitAsk);
 
