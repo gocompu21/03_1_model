@@ -1175,6 +1175,21 @@
         /* 달력 제목이 긴 목차는 휴대전화에서 모든 표의 제목 칸을 함께 넓힌다 */
         .chapter-digest:has(col[style*="width:26%"]) table:has(col[style*="width:2"]) col:first-child { width: 26% !important; }
     }
+    /* 소제목(이름과 분포, 생김새, 한살이 …) 앞의 동그라미 */
+    .chapter-digest div[style*="font-size:18px; color:#2b6cb0"]::before,
+    .species-compare div[style*="font-size:18px; color:#2b6cb0"]::before {
+        content: "";
+        display: inline-block;
+        width: 14px; height: 14px;
+        margin-right: 8px;
+        box-sizing: border-box;
+        border: 4px solid #2b6cb0;
+        border-radius: 50%;
+        background: #fff;
+        box-shadow: 0 0 0 3px #d3e3f5;
+        vertical-align: -1px;
+        margin-left: 3px;
+    }
 </style>
 
 <!-- 페이지 배경 -->
