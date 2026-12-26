@@ -1,0 +1,328 @@
+{% comment %}
+사진 크게 보기 창 (X·ESC·배경 누르기·뒤로 가기로 닫힘, 두 번 누르기·핀치·휠 확대).
+선지 설명 사진(choice_note)이 나오는 화면에 넣는다. 같은 창을 이미 가진 화면에는 넣지 않는다.
+{% endcomment %}
+<style>
+    /* Image Modal - Lightbox */
+    .lightbox-overlay {
+        display: none;
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: rgba(0, 0, 0, 0.95);
+        z-index: 9999;
+        justify-content: center;
+        align-items: center;
+        touch-action: none;
+    }
+
+    .lightbox-overlay.active {
+        display: flex;
+    }
+
+    .lightbox-close {
+        position: absolute;
+        top: 15px;
+        right: 15px;
+        background: rgba(0, 0, 0, 0.65);
+        color: white;
+        border: 2px solid #fff;
+        border-radius: 50%;
+        width: 44px;
+        height: 44px;
+        font-size: 24px;
+        cursor: pointer;
+        z-index: 10001;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .lightbox-container {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+    }
+
+    .lightbox-img {
+        max-width: 100%;
+        max-height: 100%;
+        object-fit: contain;
+        transform-origin: center center;
+        will-change: transform;
+        touch-action: none;
+        cursor: zoom-in;
+    }
+
+    .lightbox-img.zoomed {
+        cursor: grab;
+    }
+
+    .lightbox-img.dragging {
+        cursor: grabbing;
+    }
+
+    .lightbox-img.animating {
+        transition: transform 0.25s ease-out;
+    }
+
+    .lightbox-hint {
+        position: absolute;
+        bottom: 20px;
+        left: 50%;
+        transform: translateX(-50%);
+        color: rgba(255, 255, 255, 0.7);
+        font-size: 0.8rem;
+        pointer-events: none;
+        background: rgba(0, 0, 0, 0.5);
+        padding: 8px 16px;
+        border-radius: 20px;
+        white-space: nowrap;
+    }
+
+    @media (max-width: 480px) {
+        .lightbox-hint {
+            font-size: 0.7rem;
+            padding: 6px 12px;
+        }
+    }
+</style>
+<div class="lightbox-overlay" id="lightboxOverlay">
+    <button type="button" class="lightbox-close" aria-label="닫기" title="닫기" onclick="closeLightbox()">&times;</button>
+    <div class="lightbox-container" id="lightboxContainer">
+        <img class="lightbox-img" id="lightboxImg" alt="" draggable="false">
+    </div>
+    <div class="lightbox-hint">더블탭: 확대 | 두 손가락: 핀치 줌 | 드래그: 이동</div>
+</div>
+<script>
+(function () {
+    const lbOverlay = document.getElementById('lightboxOverlay');
+    const lbContainer = document.getElementById('lightboxContainer');
+    const lbImg = document.getElementById('lightboxImg');
+
+    let lbScale = 1;
+    let lbPosX = 0;
+    let lbPosY = 0;
+    let lbStartScale = 1;
+    let lbIsPinching = false;
+    let lbIsPanning = false;
+    let lbStartX = 0;
+    let lbStartY = 0;
+    let lbPinchStartDist = 0;
+    let lbLastTap = 0;
+
+    const LB_MIN_SCALE = 1;
+    const LB_MAX_SCALE = 5;
+    const LB_DOUBLE_TAP_SCALE = 2.5;
+
+    let lightboxHistoryPushed = false;
+
+    function openLightbox(src) {
+        lbImg.src = src;
+        lbOverlay.classList.add('active');
+        document.body.style.overflow = 'hidden';
+        resetLightbox();
+        history.pushState({ lightbox: true }, '');
+        lightboxHistoryPushed = true;
+    }
+
+    function closeLightbox() {
+        if (!lbOverlay.classList.contains('active')) return;
+        lbOverlay.classList.remove('active');
+        document.body.style.overflow = '';
+        resetLightbox();
+        if (lightboxHistoryPushed) {
+            lightboxHistoryPushed = false;
+            history.back();
+        }
+    }
+
+    // 모바일 뒤로가기 버튼 처리
+    window.addEventListener('popstate', function(e) {
+        if (lbOverlay.classList.contains('active')) {
+            lightboxHistoryPushed = false;
+            closeLightbox();
+        }
+    });
+
+    function resetLightbox() {
+        lbScale = 1;
+        lbPosX = 0;
+        lbPosY = 0;
+        lbImg.classList.remove('zoomed', 'dragging', 'animating');
+        updateLightboxTransform();
+    }
+
+    function updateLightboxTransform() {
+        lbImg.style.transform = `scale(${lbScale}) translate(${lbPosX}px, ${lbPosY}px)`;
+    }
+
+    function clampLightboxPosition() {
+        const maxPan = (lbScale - 1) * 150;
+        lbPosX = Math.max(-maxPan, Math.min(maxPan, lbPosX));
+        lbPosY = Math.max(-maxPan, Math.min(maxPan, lbPosY));
+    }
+
+    function getTouchDistance(t1, t2) {
+        const dx = t1.clientX - t2.clientX;
+        const dy = t1.clientY - t2.clientY;
+        return Math.sqrt(dx * dx + dy * dy);
+    }
+
+    // Touch events
+    lbContainer.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 1) {
+            const now = Date.now();
+            if (now - lbLastTap < 300) {
+                e.preventDefault();
+                lbImg.classList.add('animating');
+                if (lbScale > 1) {
+                    resetLightbox();
+                } else {
+                    lbScale = LB_DOUBLE_TAP_SCALE;
+                    lbImg.classList.add('zoomed');
+                    updateLightboxTransform();
+                }
+                setTimeout(() => lbImg.classList.remove('animating'), 250);
+                return;
+            }
+            lbLastTap = now;
+
+            if (lbScale > 1) {
+                lbIsPanning = true;
+                lbImg.classList.add('dragging');
+                lbStartX = e.touches[0].clientX - lbPosX * lbScale;
+                lbStartY = e.touches[0].clientY - lbPosY * lbScale;
+            }
+        } else if (e.touches.length === 2) {
+            e.preventDefault();
+            lbIsPanning = false;
+            lbIsPinching = true;
+            lbImg.classList.remove('dragging');
+            lbPinchStartDist = getTouchDistance(e.touches[0], e.touches[1]);
+            lbStartScale = lbScale;
+        }
+    }, { passive: false });
+
+    lbContainer.addEventListener('touchmove', (e) => {
+        if (lbIsPinching && e.touches.length === 2) {
+            e.preventDefault();
+            const dist = getTouchDistance(e.touches[0], e.touches[1]);
+            const scaleRatio = dist / lbPinchStartDist;
+            lbScale = Math.max(LB_MIN_SCALE, Math.min(LB_MAX_SCALE, lbStartScale * scaleRatio));
+
+            if (lbScale > 1) {
+                lbImg.classList.add('zoomed');
+            } else {
+                lbImg.classList.remove('zoomed');
+                lbPosX = 0;
+                lbPosY = 0;
+            }
+            clampLightboxPosition();
+            updateLightboxTransform();
+        } else if (lbIsPanning && e.touches.length === 1 && lbScale > 1) {
+            e.preventDefault();
+            lbPosX = (e.touches[0].clientX - lbStartX) / lbScale;
+            lbPosY = (e.touches[0].clientY - lbStartY) / lbScale;
+            clampLightboxPosition();
+            updateLightboxTransform();
+        }
+    }, { passive: false });
+
+    lbContainer.addEventListener('touchend', (e) => {
+        if (e.touches.length === 0) {
+            if (lbIsPinching && lbScale > 1) {
+                lbIsPanning = true;
+                lbImg.classList.add('dragging');
+            }
+            lbIsPinching = false;
+            lbIsPanning = false;
+            lbImg.classList.remove('dragging');
+        } else if (e.touches.length === 1 && lbIsPinching) {
+            lbIsPinching = false;
+            if (lbScale > 1) {
+                lbIsPanning = true;
+                lbImg.classList.add('dragging');
+                lbStartX = e.touches[0].clientX - lbPosX * lbScale;
+                lbStartY = e.touches[0].clientY - lbPosY * lbScale;
+            }
+        }
+    }, { passive: false });
+
+    // Mouse events
+    lbImg.addEventListener('dblclick', () => {
+        lbImg.classList.add('animating');
+        if (lbScale > 1) {
+            resetLightbox();
+        } else {
+            lbScale = LB_DOUBLE_TAP_SCALE;
+            lbImg.classList.add('zoomed');
+            updateLightboxTransform();
+        }
+        setTimeout(() => lbImg.classList.remove('animating'), 250);
+    });
+
+    lbImg.addEventListener('mousedown', (e) => {
+        if (lbScale > 1) {
+            lbIsPanning = true;
+            lbImg.classList.add('dragging');
+            lbStartX = e.clientX - lbPosX * lbScale;
+            lbStartY = e.clientY - lbPosY * lbScale;
+            e.preventDefault();
+        }
+    });
+
+    document.addEventListener('mousemove', (e) => {
+        if (lbIsPanning && lbScale > 1) {
+            lbPosX = (e.clientX - lbStartX) / lbScale;
+            lbPosY = (e.clientY - lbStartY) / lbScale;
+            clampLightboxPosition();
+            updateLightboxTransform();
+        }
+    });
+
+    document.addEventListener('mouseup', () => {
+        lbIsPanning = false;
+        lbImg.classList.remove('dragging');
+    });
+
+    lbContainer.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const delta = e.deltaY > 0 ? 0.9 : 1.1;
+        lbImg.classList.add('animating');
+        lbScale = Math.max(LB_MIN_SCALE, Math.min(LB_MAX_SCALE, lbScale * delta));
+
+        if (lbScale > 1) {
+            lbImg.classList.add('zoomed');
+        } else {
+            lbImg.classList.remove('zoomed');
+            lbPosX = 0;
+            lbPosY = 0;
+        }
+        clampLightboxPosition();
+        updateLightboxTransform();
+        setTimeout(() => lbImg.classList.remove('animating'), 250);
+    }, { passive: false });
+
+    // Close events
+    lbOverlay.addEventListener('click', (e) => {
+        if (e.target === lbOverlay || e.target === lbContainer) {
+            closeLightbox();
+        }
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && lbOverlay.classList.contains('active')) {
+            closeLightbox();
+        }
+    });
+
+    window.openLightbox = openLightbox;
+    window.closeLightbox = closeLightbox;
+})();
+</script>
