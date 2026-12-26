@@ -1166,6 +1166,15 @@
         padding-bottom: 4px !important;
         border-color: #a9b6c5 !important;
     }
+    /* 제목 칸은 모든 표에서 가운데 맞춤, 달력의 제목 칸도 다른 표와 같은 폭 (열이 13개인 표가 달력) */
+    .chapter-digest th { text-align: center !important; }
+    .chapter-digest table:has(col:nth-child(13)) col:first-child { width: 21% !important; }
+    .chapter-digest table:has(col:nth-child(13)) tr > :first-child { white-space: nowrap; }
+    @media (max-width: 600px) {
+        .chapter-digest tr > th:first-child { padding-left: 4px !important; padding-right: 4px !important; }
+        /* 달력 제목이 긴 목차는 휴대전화에서 모든 표의 제목 칸을 함께 넓힌다 */
+        .chapter-digest:has(col[style*="width:26%"]) table:has(col[style*="width:2"]) col:first-child { width: 26% !important; }
+    }
 </style>
 
 <!-- 페이지 배경 -->
