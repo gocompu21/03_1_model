@@ -89,7 +89,8 @@ def memorize(request):
             "id": q.id,
             "marked": q.id in marked_ids,
             "image": q.image.url,
-            "name": q.name,
+            # 목차와 이름이 다르면 두 이름을 함께 적는다
+            "name": f"{q.name} ({first[q.name]})" if first.get(q.name, q.name) != q.name else q.name,
             # 쉼표 뒤는 같은 뜻의 별해라 사진 위에서는 대표값만 보여준다
             "fields": [
                 {"label": label, "value": value.split(",")[0].strip()}
@@ -104,7 +105,6 @@ def memorize(request):
             "extra": [
                 {"label": label, "value": value}
                 for label, value in (
-                    ("목차 이름", first[q.name] if first.get(q.name, q.name) != q.name else ""),
                     ("기주", q.main_host),
                     ("월동처", q.overwinter_place),
                 )
