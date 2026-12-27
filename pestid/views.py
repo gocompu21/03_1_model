@@ -2,6 +2,7 @@ import html
 import json
 import random
 import re
+from pathlib import Path
 
 from django.contrib.auth.decorators import login_required
 from django.db.models import Count, Max
@@ -72,22 +73,47 @@ def _intro_video(content):
     }
 
 
+def _label_photos(content):
+    """목차 본문에서 지시선과 설명을 얹은 사진들을 읽는다.
+
+    인포그래픽(textbook_) 앞에 놓인 사진이 그것이다. 크기 비교 그림과
+    암기 사진을 그대로 옮긴 것(이름에 label 이 없는 _dvd_)은 뺀다.
+    """
+    head = (content or "").partition("/textbook_")
+    if not head[1]:
+        return []
+    return [
+        src
+        for src in re.findall(r'<img[^>]*src="(/media/uploads/content_images/[^"]+)"', head[0])
+        if "_sizeref_" not in src and ("_dvd_" not in src or "label" in src)
+    ]
+
+
+# 목차에 없거나 목차에 빠진 해충의 지시선 사진과 소개 영상 {암기 이름: {"labels": [...], "video": {...}}}
+EXTRA_PATH = Path(__file__).with_name("memorize_extra.json")
+
+
+def _extra():
+    return json.loads(EXTRA_PATH.read_text(encoding="utf-8"))
+
+
 def _first_round():
     """1차 시험 목차(수목해충학 7.1~7.5)에 있는 해충.
 
-    {암기 이름: 목차 이름}, {암기 이름: 소개 영상} 을 돌려준다.
+    {암기 이름: 목차 이름}, {암기 이름: 소개 영상}, {암기 이름: 지시선 사진들} 을 돌려준다.
     """
-    names, videos = {}, {}
-    # 영상은 본문 맨 앞에 있으므로 앞부분만 읽는다 (본문 전체는 무겁다)
+    names, videos, labels = {}, {}, {}
+    # 영상과 지시선 사진은 본문 앞쪽에 있으므로 앞부분만 읽는다 (본문 전체는 무겁다)
     rows = Chapter.objects.filter(code__regex=r"^7\.[1-5]\.[0-9]+$").values_list(
-        "title", Substr("content__content", 1, 5000)
+        "title", Substr("content__content", 1, 9000)
     )
     for title, head in rows:
         title = title.strip()
         name = CHAPTER_ALIAS.get(title, title)
         names[name] = title
         videos[name] = _intro_video(head)
-    return names, videos
+        labels[name] = _label_photos(head)
+    return names, videos, labels
 
 
 @login_required
@@ -103,7 +129,10 @@ def memorize(request):
         PestBookmark.objects.filter(user=request.user).values_list("question_id", flat=True)
     )
 
-    first, videos = _first_round()
+    first, videos, labels = _first_round()
+    for name, item in _extra().items():
+        videos[name] = videos.get(name) or item.get("video")
+        labels[name] = labels.get(name) or item.get("labels", [])
     first_qs = base.filter(name__in=first)
 
     # 시험이 가까울 때는 기출 종만, 1차 목차에 있는 종만, 또는 내가 등록한 관심 해충만 추려 본다
@@ -136,6 +165,7 @@ def memorize(request):
             "course": q.course.name,
             "taxon": " ".join(x for x in (q.taxon_order, q.taxon_family) if x),
             "video": videos.get(q.name),
+            "labels": labels.get(q.name, []),
             "stars": q.exam_stars,
             "exam": q.exam_note,
             # 채점 항목은 아니지만 함께 외우면 좋은 참고 정보
