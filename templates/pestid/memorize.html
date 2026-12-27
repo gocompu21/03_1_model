@@ -155,21 +155,20 @@
         .info.below { position: static; padding: 18px 22px 20px; background: #1b4332; }
         /* 정답을 열면 지시선과 설명을 얹은 사진이 먼저 나온다.
            한 줄에 두 장씩, 높이를 맞춰 양 끝이 나란하게 채운다 */
-        .label-box { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
-        .label-box:empty { display: none; }
-        .label-box img {
-            flex: 1 1 calc(50% - 6px);
+        .label-row { display: flex; align-items: flex-start; gap: 12px; margin-top: 12px; }
+        .label-row img {
+            flex: 1 1 0;
             min-width: 0;
-            width: 0;
             display: block;
             border-radius: 14px;
             background: #fff;
             box-shadow: 0 2px 10px rgba(0,0,0,0.05);
             cursor: zoom-in;
         }
-        /* 홀수이면 첫 장을 한 줄에 크게 둔다 */
-        .label-box img:first-child:nth-last-child(odd) { flex-basis: 100%; }
-        @media (max-width: 640px) { .label-box img { flex-basis: 100%; } }
+        @media (max-width: 640px) {
+            .label-row { display: block; margin-top: 0; }
+            .label-row img { width: 100%; margin-top: 12px; }
+        }
 
         /* 정답을 열면 그 아래에 소개 영상이 나온다 (누르면 재생) */
         .video-box { margin-top: 12px; }
@@ -956,7 +955,7 @@ document.addEventListener('keydown', (e) => {
 
 /* ---- 지시선 사진 ---- */
 function showLabels(list) {
-    labelBox.replaceChildren(...list.map(src => {
+    const imgs = list.map(src => {
         const img = document.createElement('img');
         // 가로세로 비율만큼 폭을 나눠 가지면 한 줄의 높이가 같아진다
         img.onload = () => { img.style.flexGrow = img.naturalWidth / img.naturalHeight; };
@@ -964,7 +963,16 @@ function showLabels(list) {
         img.alt = '특징 설명 사진';
         img.addEventListener('click', () => openLightbox(src));
         return img;
-    }));
+    });
+    // 한 줄에 두 장씩. 홀수이면 첫 장을 한 줄에 크게 둔다
+    const rows = [];
+    for (let i = imgs.length % 2 ? -1 : 0; i < imgs.length; i += 2) {
+        const row = document.createElement('div');
+        row.className = 'label-row';
+        row.append(...imgs.slice(Math.max(i, 0), i + 2));
+        rows.push(row);
+    }
+    labelBox.replaceChildren(...rows);
 }
 
 /* ---- 소개 영상 ---- */
