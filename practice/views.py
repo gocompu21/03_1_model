@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.shortcuts import render, get_object_or_404, redirect
 from django.contrib.auth.decorators import login_required
 from django.contrib.admin.views.decorators import staff_member_required
@@ -5,8 +7,10 @@ from django.http import JsonResponse
 from django.views.decorators.http import require_POST
 from django.contrib import messages
 from django.db.models import Q
+from django.utils import timezone
 import openpyxl
 from .models import Book, Chapter, PracticeQuestion, PracticeAttempt, ChapterContent, ChapterPost
+from .safe_html import clean_body, clean_title
 
 
 @login_required
@@ -356,14 +360,32 @@ def _qa_body(html):
     # 줄 앞의 '* ' 를 글머리표로 (HTML 안이라 마크다운이 돌지 않았다)
     text = re.sub(r'(?m)(^|<br\s*/?>\s*\n?)\s*\*\s+', r'\1• ', text)
 
-    return text
+    # 회원이 쓴 글도 모두의 화면에 그대로 나가므로 맨 끝에 거른다
+    return clean_body(text)
 
 
 def _qa_preview(html, limit=180):
     """관련 Q&A 미리보기. 다듬은 뒤 앞부분만 남긴다."""
     from mypage.views import _plain_preview
 
-    return _plain_preview(_qa_body(html), limit)
+    return clean_body(_plain_preview(_qa_body(html), limit))
+
+
+def _linked_posts(chapter):
+    """목차에 연결된 게시글. 화면에 쓸 제목·앞부분·본문을 함께 채운다.
+
+    상세 화면과 작성·수정 직후 화면이 같은 틀을 쓰므로 여기서 한 번에 만든다.
+    """
+    linked_posts = ChapterPost.objects.filter(
+        chapter=chapter
+    ).select_related('post', 'post__author', 'post__type')
+
+    for lp in linked_posts:
+        lp.title = clean_title(lp.post.title)
+        # 제목 밑에 본문 앞부분을 보여 준다 (나의 질의응답과 같은 방식)
+        lp.preview = _qa_preview(lp.post.content)
+        lp.body = _qa_body(lp.post.content)
+    return linked_posts
 
 
 @login_required
@@ -486,14 +508,7 @@ def chapter_detail(request, chapter_id):
         nearby_chapters = all_chapters[:11]
     
     # 연결된 BBS 게시글
-    linked_posts = ChapterPost.objects.filter(
-        chapter=chapter
-    ).select_related('post', 'post__author', 'post__type')
-
-    # 제목 밑에 본문 앞부분을 보여 준다 (나의 질의응답과 같은 방식)
-    for lp in linked_posts:
-        lp.preview = _qa_preview(lp.post.content)
-        lp.body = _qa_body(lp.post.content)
+    linked_posts = _linked_posts(chapter)
 
     # 이 목차에 이어 붙인 주제별 문제집 (기출문제풀이)
     exam_sets = _chapter_exam_sets(chapter)
@@ -572,15 +587,7 @@ def content_create(request):
             nearby_chapters = all_chapters[:11]
         
         # 연결된 BBS 게시글
-        linked_posts = ChapterPost.objects.filter(
-            chapter=chapter
-        ).select_related('post', 'post__author', 'post__type')
-
-        # 상세 화면과 같은 틀을 쓰므로 앞부분·본문도 함께 채운다.
-        # 빠뜨리면 저장 직후 화면에서만 미리보기가 사라진다
-        for lp in linked_posts:
-            lp.preview = _qa_preview(lp.post.content)
-            lp.body = _qa_body(lp.post.content)
+        linked_posts = _linked_posts(chapter)
 
         # 같은 페이지에서 저장 완료 표시 (다른 페이지로 메시지 전파 방지)
         return render(request, 'practice/chapter_detail.html', {
@@ -590,6 +597,7 @@ def content_create(request):
             'siblings': nearby_chapters,
             'saved': True,
             'linked_posts': linked_posts,
+            'ask_store': _textbook_store(chapter),
         })
     
     return render(request, 'practice/content_form.html', {
@@ -645,15 +653,7 @@ def content_update(request, content_id):
             nearby_chapters = all_chapters[:11]
         
         # 연결된 BBS 게시글
-        linked_posts = ChapterPost.objects.filter(
-            chapter=content.chapter
-        ).select_related('post', 'post__author', 'post__type')
-
-        # 상세 화면과 같은 틀을 쓰므로 앞부분·본문도 함께 채운다.
-        # 빠뜨리면 수정 직후 화면에서만 미리보기가 사라진다
-        for lp in linked_posts:
-            lp.preview = _qa_preview(lp.post.content)
-            lp.body = _qa_body(lp.post.content)
+        linked_posts = _linked_posts(content.chapter)
 
         # 같은 페이지에서 수정 완료 표시
         return render(request, 'practice/chapter_detail.html', {
@@ -663,6 +663,7 @@ def content_update(request, content_id):
             'siblings': nearby_chapters,
             'saved': True,
             'linked_posts': linked_posts,
+            'ask_store': _textbook_store(content.chapter),
         })
     
     return render(request, 'practice/content_form.html', {
@@ -717,9 +718,9 @@ def api_search_bbs_posts(request, chapter_id):
     for post in posts:
         posts_data.append({
             'id': post.pk,
-            'title': post.title,
-            'type': post.type.name if post.type else None,
-            'author': post.author.first_name or post.author.username,
+            'title': clean_title(post.title),
+            'type': clean_title(post.type.name) if post.type else None,
+            'author': clean_title(post.author.first_name or post.author.username),
             'created_at': post.created_at.strftime('%Y-%m-%d'),
             'hits': post.hits,
             'already_linked': post.pk in linked_ids,
@@ -729,8 +730,21 @@ def api_search_bbs_posts(request, chapter_id):
     return JsonResponse({'posts': posts_data, 'has_more': has_more})
 
 
+# 회원이 질의한 글을 목차에 붙일 수 있는 시간. 답이 오면 화면이 바로 붙인다
+MEMBER_LINK_WINDOW = timedelta(minutes=10)
+
+
+def _can_link_post(user, chapter, post):
+    """관리자는 어느 글이든, 회원은 방금 자기가 질의해 만들어진 글만"""
+    if user.is_staff:
+        return True
+    kinds = {'주치의', _textbook_store(chapter)} - {''}
+    return (post.author_id == user.id
+            and post.type is not None and post.type.name in kinds
+            and timezone.now() - post.created_at <= MEMBER_LINK_WINDOW)
+
+
 @login_required
-@staff_member_required
 def api_link_post(request, chapter_id):
     """게시글을 목차에 연결"""
     if request.method != 'POST':
@@ -739,11 +753,17 @@ def api_link_post(request, chapter_id):
     chapter = get_object_or_404(Chapter, id=chapter_id)
     post_id = request.POST.get('post_id')
 
-    if not post_id:
+    if not (post_id or '').isdecimal():
         return JsonResponse({'success': False, 'error': '게시글 ID가 없습니다.'})
 
     from bbs.models import Post
     post = get_object_or_404(Post, id=post_id)
+
+    if not _can_link_post(request.user, chapter, post):
+        return JsonResponse({
+            'success': False,
+            'error': '방금 직접 질의한 글만 연결할 수 있습니다.',
+        }, status=403)
 
     if ChapterPost.objects.filter(chapter=chapter, post=post).exists():
         return JsonResponse({'success': False, 'error': '이미 연결된 게시글입니다.'})
@@ -771,9 +791,9 @@ def api_link_post(request, chapter_id):
         'success': True,
         'link': {
             'post_id': post.pk,
-            'title': post.title,
-            'type': post.type.name if post.type else None,
-            'author': post.author.first_name or post.author.username,
+            'title': clean_title(post.title),
+            'type': clean_title(post.type.name) if post.type else None,
+            'author': clean_title(post.author.first_name or post.author.username),
             'created_at': post.created_at.strftime('%Y-%m-%d'),
             'hits': post.hits,
             # 목록에 바로 붙일 수 있게 앞부분과 본문도 함께 보낸다

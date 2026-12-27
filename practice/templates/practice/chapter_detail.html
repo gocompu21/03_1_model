@@ -861,7 +861,8 @@
     /* ===== Linked BBS Posts Section ===== */
     /* 관련 Q&A — 제목 밑에 앞부분을 보여 주고 누르면 펼친다
        (나의 질의응답 화면과 같은 방식) */
-    .linked-post-item { flex-wrap: wrap; }
+    /* 새 답으로 옮겨 갈 때 위쪽 이름 띠에 가리지 않게 */
+    .linked-post-item { flex-wrap: wrap; scroll-margin-top: 60px; }
     /* 누를 수 있는 곳은 제목 줄뿐이다 */
     .linked-post-info, .linked-post-item:not(.open) { cursor: pointer; }
     .linked-post-item:not(.open):hover { border-color: #2d6a4f; background: #f8fdf9; }
@@ -1393,7 +1394,6 @@
         </div>
 
         <!-- Linked BBS Posts Section -->
-        {% if linked_posts or user.is_staff %}
         <div class="linked-posts-card">
             <div class="linked-posts-header">
                 <h2 class="linked-posts-title">💬 관련 Q&A</h2>
@@ -1407,7 +1407,7 @@
                         <span class="linked-post-type">{{ lp.post.type.name }}</span>
                         {% endif %}
                         {# 그 자리에서 펼치므로 target 을 두지 않는다 (href 는 새 탭 열기용) #}
-                        <a href="{% url 'bbs:post_detail' lp.post.pk %}">{{ lp.post.title|safe }}</a>
+                        <a href="{% url 'bbs:post_detail' lp.post.pk %}">{{ lp.title|safe }}</a>
                     </div>
                     {% if user.is_staff %}
                     <button class="unlink-btn" onclick="unlinkPost({{ lp.post.id }})">해제</button>
@@ -1423,7 +1423,6 @@
                 {% endfor %}
             </div>
 
-            {% if user.is_staff %}
             <div class="link-search-section">
                 <div class="ask-row">
                     <textarea id="ask-input" class="ask-input" maxlength="1000" rows="1"
@@ -1441,6 +1440,7 @@
                 </div>
                 <div id="ask-status" class="ask-status" role="status"></div>
 
+                {% if user.is_staff %}
                 <details class="link-old" id="link-old">
                 <summary>이미 있는 글 찾아 연결하기</summary>
                 <div class="link-search-row">
@@ -1451,10 +1451,9 @@
                 </div>
                 <div id="bbs-list" class="search-results" style="max-height:340px;"></div>
                 </details>
+                {% endif %}
             </div>
-            {% endif %}
         </div>
-        {% endif %}
 
         <!-- Questions Section -->
         {% if questions %}
@@ -1882,14 +1881,13 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 });
 
-// ===== BBS 게시글 연결 (staff only) =====
-{% if user.is_staff %}
+// ===== 관련 Q&A: 질의하기는 모든 회원, 찾아 연결하기·해제는 관리자만 =====
 (function() {
+    const csrfToken = '{{ csrf_token }}';
+
+    {% if user.is_staff %}
     const searchInput = document.getElementById('post-search-input');
     const bbsListDiv = document.getElementById('bbs-list');
-    if (!searchInput) return;
-
-    const csrfToken = '{{ csrf_token }}';
     let currentOffset = 0;
     let currentQuery = '';
     let hasMore = false;
@@ -1901,6 +1899,7 @@ document.addEventListener('DOMContentLoaded', function() {
         currentOffset = 0;
         loadBbsPosts(false);
     });
+    {% endif %}
 
     // ----- 바로 질문하기: 답을 받아 글로 남기고 이 목차에 연결한다 -----
     const askInput = document.getElementById('ask-input');
@@ -1968,7 +1967,7 @@ document.addEventListener('DOMContentLoaded', function() {
             });
             const linked = await lr.json();
             if (!linked.success) {
-                setAskStatus('답은 받았지만 연결하지 못했습니다. 아래 "이미 있는 글 찾아 연결하기"에서 연결해 주세요.', true);
+                setAskStatus({% if user.is_staff %}'답은 받았지만 연결하지 못했습니다. 아래 "이미 있는 글 찾아 연결하기"에서 연결해 주세요.'{% else %}'답은 받았지만 여기에 붙이지 못했습니다. 게시판(질문 공유방)에서 확인해 주세요.'{% endif %}, true);
                 return;
             }
             const item = addLinkedItem(linked.link);
@@ -1981,7 +1980,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 MathJax.typesetPromise([item]).catch(function () {});
             }
         } catch (err) {
-            setAskStatus('답을 끝까지 받지 못했습니다. 글은 만들어졌을 수 있으니 아래 "이미 있는 글 찾아 연결하기"에서 확인해 주세요.', true);
+            setAskStatus({% if user.is_staff %}'답을 끝까지 받지 못했습니다. 글은 만들어졌을 수 있으니 아래 "이미 있는 글 찾아 연결하기"에서 확인해 주세요.'{% else %}'답을 끝까지 받지 못했습니다. 글은 만들어졌을 수 있으니 게시판(질문 공유방)에서 확인해 주세요.'{% endif %}, true);
         } finally {
             askOpen.disabled = false;
         }
@@ -2001,7 +2000,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // 제목만 넣으면 미리보기와 펼칠 본문이 없어 다른 항목과 어긋난다
         item.innerHTML = `<div class="linked-post-info">
             ${typeTag}<a href="/bbs/${lk.post_id}/">${lk.title}</a>
-        </div><button class="unlink-btn" onclick="unlinkPost(${lk.post_id})">해제</button>
+        </div>{% if user.is_staff %}<button class="unlink-btn" onclick="unlinkPost(${lk.post_id})">해제</button>{% endif %}
         <div class="lp-preview"></div><div class="lp-body"></div>`;
         // 본문에 백틱이 들어 있으면 문자열이 깨지므로 따로 넣는다
         item.querySelector('.lp-preview').innerHTML = lk.preview || '';
@@ -2013,6 +2012,7 @@ document.addEventListener('DOMContentLoaded', function() {
         return item;
     }
 
+    {% if user.is_staff %}
     // Enter 키로 검색
     searchInput.addEventListener('keydown', function(e) {
         if (e.key === 'Enter') {
@@ -2170,8 +2170,8 @@ document.addEventListener('DOMContentLoaded', function() {
     function updateBadge(delta) {
         // no-op: badge removed
     }
+    {% endif %}
 })();
-{% endif %}
 
     // 본문의 용어 점선을 누르면 새 창 대신 그 자리 아래에 뜻을 펼친다
     // (기출 학습 화면과 같은 방식)
