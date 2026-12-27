@@ -155,3 +155,10 @@ def dvd(request):
         "tree_question_count": tree_question_count,
         "exam_count": exam_count,
     })
+
+
+def whiteboard_test(request):
+    """전자칠판 글씨 시험 화면. 칠판 PC에서 바로 열 수 있게 로그인을 요구하지 않는다."""
+    response = render(request, "main/whiteboard_test.html")
+    response["X-Robots-Tag"] = "noindex"
+    return response

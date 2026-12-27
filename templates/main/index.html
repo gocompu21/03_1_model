@@ -717,6 +717,16 @@
             <a href="{% url 'main:dvd' %}" class="btn">보러 가기</a>
         </div>
 
+        {% if user.is_staff %}
+        <!-- Card: 전자칠판 테스트 (시험용, 관리자만) -->
+        <div class="card">
+            <div class="icon">🖥️</div>
+            <h3>전자칠판 테스트</h3>
+            <p>전자칠판에서 글씨 크기와<br>흐리기를 비교해 보세요.</p>
+            <a href="{% url 'main:whiteboard_test' %}" class="btn">테스트 하기</a>
+        </div>
+        {% endif %}
+
     </div>
 
     <script>

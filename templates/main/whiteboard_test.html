@@ -1,0 +1,93 @@
+{% verbatim %}<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>전자칠판 숨은 글씨 시험</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700&display=swap">
+<style>
+:root{color-scheme:light;--bg:#fff;--ink:#14161a;--line:#c9ced6;--main:#1240e0;--on:#fff;--soft:#eef2ff;--hit:#ffd43b}
+:root[data-ground=dark]{color-scheme:dark;--bg:#14181c;--ink:#f1f3f5;--line:#454c55;--main:#8fa8ff;--on:#0b1020;--soft:#20283a;--hit:#8a6d00}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 "Noto Sans KR","Malgun Gothic",sans-serif}
+header,main,footer{padding:14px max(2vw,16px)}
+header{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;border-bottom:1px solid var(--line)}
+h1{font-size:26px;line-height:1.2;margin:0 auto 0 0}
+p{margin:0 0 12px}
+button,input,select{font:inherit;min-height:44px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 14px}
+button{cursor:pointer}button[aria-pressed=true]{background:var(--main);color:var(--on);border-color:var(--main)}
+:focus-visible{outline:3px solid var(--main);outline-offset:2px}
+label{display:inline-flex;gap:8px;align-items:center}input[type=number]{width:88px}
+.set{display:flex;flex-wrap:wrap;gap:8px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:820px;table-layout:fixed}
+th{font-weight:700;padding:6px;text-align:left}th:first-child{width:92px}
+td{padding:0;border:1px solid var(--line)}
+td button{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:8px;width:100%;border:0;border-radius:0;padding:6px 10px;background:transparent}
+td b{font-size:20px}td i{grid-column:1/-1;font-style:normal;font-size:14px;min-height:21px;text-align:left}
+td.win{box-shadow:inset 0 0 0 6px var(--hit)}table.mid td{background:#bcbcbc}[data-ground=dark] table.mid td{background:#454545}canvas{display:block;max-width:none}
+td span{overflow:hidden}
+#zoom{display:flex;flex-wrap:wrap;gap:12px 32px;margin-bottom:14px}#zoom[hidden]{display:none}#zoom canvas{image-rendering:pixelated}figure{margin:0;display:flex;flex-wrap:wrap;gap:14px;align-items:center;flex:1 1 380px}figcaption{flex:1 1 180px;font-size:16px}[data-ground=dark] figcaption{color:var(--ink)}
+#out{font-size:20px;background:var(--soft);padding:14px 18px;margin-top:14px}
+ol{margin:0;padding-left:1.3em;max-width:75ch}
+</style></head><body>
+<header><h1>전자칠판 숨은 글씨 시험</h1>
+<div class="set"><button id="m3">둘을 나란히</button><button id="m1">작고 흐린 글씨</button><button id="m2">가까이서만 읽히는 글씨</button></div>
+<div class="set"><label>화면 크기(인치)<input id="diag" type="number" min="5" max="200" value="86"></label>
+<button id="ground">어두운 바탕</button><button id="shuffle">글귀 바꾸기</button><button id="full">전체 화면</button></div></header>
+<main>
+<p id="lead"></p>
+<div id="zoom"><figure><canvas id="z0"></canvas><figcaption>작고 흐린 글씨를 확대한 모습. 글씨 전체가 바탕보다 어둡습니다.</figcaption></figure><figure><canvas id="z1"></canvas><figcaption>가까이서만 읽히는 글씨를 확대한 모습. 어두운 선 옆에 밝은 선이 붙어 있어, 멀리서는 둘이 섞여 바탕처럼 됩니다.</figcaption></figure></div>
+<div class="set" style="margin-bottom:12px"><button id="r0">강의자가 읽은 칸 누르기</button><button id="r1">첫 줄에서 읽은 칸 누르기</button><button id="clear">표시 지우기</button>
+<label id="sigl">글씨 선 굵기<select id="sig"><option value="0.25">가늘게</option><option value="0.45">보통</option><option value="0.8">굵게</option></select></label></div>
+<div class="scroll"><table id="t"></table></div>
+<div id="out" aria-live="polite"></div>
+</main>
+<footer><ol><li>전자칠판에서 브라우저 확대를 100%로 두고 전체 화면으로 엽니다.</li><li>한 사람은 칠판 앞 50~70cm에, 한 사람은 첫 줄 자리(1.5~2m)에 섭니다.</li><li>첫 줄 사람이 먼저 읽습니다. 강의자가 읽은 글귀를 들으면 짐작할 수 있기 때문입니다.</li><li>각자 소리 내어 읽고, 맞게 읽은 칸만 눌러 표시합니다. 노란 테두리 칸이 쓸 수 있는 조합입니다.</li></ol><p id="px" style="margin-top:12px"></p>{% endverbatim %}<p><a href="{% url 'main:index' %}" style="color:inherit">홈으로 돌아가기</a></p>{% verbatim %}</footer>
+<script>{
+const $=i=>document.getElementById(i),KEY='hidden-text-test-2';
+const words=['광합성 예시 들기','질문 하나 던지기','다음은 병해 사진','여기서 잠깐 쉬기','뿌리 그림 그리기','시험 문제 풀기','잎 색깔 설명','지난 시간 복습','표를 먼저 보기','해충 이름 묻기','천천히 말하기','숙제 알려 주기','영상 틀어 주기','핵심 다시 강조','농담 한마디','수피 사진 비교','칠판 지우기','조별 토론 시작','정답은 세 번째','시간 확인하기','토양 산도 설명','출석 부르기','손 들어 보기','새순 관찰하기','물관 그림 설명'];
+const modes=[{sizes:[3,4,5,6,8],con:[100,50,25,12,6]},{sizes:[6,10,15,22],con:[60,30,15,8,4]},{sizes:[4,6,10,15],con:[30,15,8,30,15,8],how:[0,0,0,1,1,1]}];
+let s={m:2,role:0,dark:false,diag:86,sig:'0.25',seed:0,marks:{}};
+try{s={...s,...JSON.parse(localStorage.getItem(KEY)||'{}')}}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){}};
+const enc=v=>255*(v<=.0031308?12.92*v:1.055*v**(1/2.4)-.055);
+const ppm=()=>{const w=screen.width,h=screen.height;return Math.hypot(w,h)/(s.diag*25.4)};// 화면 1mm당 CSS 픽셀
+const font=px=>`400 ${px}px "Noto Sans KR","Malgun Gothic",sans-serif`;
+function blur(a,w,h,sg){const r=Math.ceil(sg*3.5),k=[];let t=0;for(let i=-r;i<=r;i++){k.push(Math.exp(-i*i/(2*sg*sg)));t+=k.at(-1)}
+ const go=(src,n,m,step,other)=>{const o=new Float32Array(src.length);for(let y=0;y<m;y++)for(let x=0;x<n;x++){let v=0;for(let i=-r;i<=r;i++){const q=x+i;if(q>=0&&q<n)v+=src[y*other+q*step]*k[i+r]}o[y*other+x*step]=v/t}return o};
+ return go(go(a,w,h,1,w),h,w,w,1)}
+function draw(cv,text,mm,con,how,mid){// how 0: 흐린 글씨, 1: 평균 밝기를 맞춘 글씨. mid: 중간 밝기 바탕
+ const d=devicePixelRatio||1,p=ppm()*d,fs=mm*p/.92,sg=Math.max(.5,+s.sig*p),pad=Math.ceil(how?sg*4+4:4);
+ const c=cv.getContext('2d',{willReadFrequently:true});c.font=font(fs);
+ const w=Math.ceil(c.measureText(text).width)+pad*2,h=Math.ceil(fs*1.25)+pad*2;
+ cv.width=w;cv.height=h;cv.style.width=w/d+'px';cv.style.height=h/d+'px';
+ c.fillStyle='#000';c.fillRect(0,0,w,h);c.fillStyle='#fff';c.font=font(fs);c.textBaseline='middle';c.fillText(text,pad,h/2);
+ const im=c.getImageData(0,0,w,h),n=w*h,M=new Float32Array(n);for(let i=0;i<n;i++)M[i]=im.data[i*4]/255;
+ // 바탕 밝기(선형): 두 번째 방식은 밝고 어두운 쪽 모두 여유가 필요해 중간 밝기를 쓴다
+ const base=mid?(s.dark?.06:.5):(s.dark?.0091:1);let L;
+ if(how){const B=blur(M,w,h,sg);let mx=1e-6;for(let i=0;i<n;i++){B[i]=M[i]-B[i];mx=Math.max(mx,Math.abs(B[i]))}L=i=>base*(1+con/100*B[i]/mx*(s.dark?1:-1))}
+ else L=mid?i=>base*(1+con/100*M[i]*(s.dark?1:-1)):i=>s.dark?base+(1-base)*(con/100)**2*M[i]:base*(1-con/100*M[i]);
+ // 오차 확산: 아주 흐린 단계에서도 평균 밝기가 바탕과 같게 유지한다
+ const E=new Float32Array(n+w+2);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=y*w+x;let q=L(i)+(mid?E[i]:0),v=Math.max(0,Math.min(255,Math.round(enc(Math.max(0,q)))));
+  if(mid){const u=v/255,l=u<=.04045?u/12.92:((u+.055)/1.055)**2.4,e=q-l;if(x+1<w)E[i+1]+=e*7/16;if(y+1<h){if(x)E[i+w-1]+=e*3/16;E[i+w]+=e*5/16;if(x+1<w)E[i+w+1]+=e/16}}
+  im.data[i*4]=im.data[i*4+1]=im.data[i*4+2]=v;im.data[i*4+3]=255}
+ c.putImageData(im,0,0)}
+const cell=(r,c)=>'가나다라마'[r]+(c+1),key=id=>s.m+id;
+function marks(){const md=modes[s.m],win=[],leak=[];
+ document.querySelectorAll('td').forEach(td=>{const v=s.marks[key(td.dataset.id)]||0;td.className=v===1?'win':'';td.querySelector('i').textContent=[v&1?'강의자 읽음':'',v&2?'첫 줄 읽음':''].filter(Boolean).join(', ');if(v===1)win.push(td.dataset.id);if(v&2)leak.push(td.dataset.id)});
+ $('out').textContent=win.length?`강의자만 읽은 칸: ${win.join(', ')}`:leak.length?'아직 강의자만 읽은 칸이 없습니다.':'읽은 칸을 누르면 강의자만 읽은 칸을 여기에 모아 보여 줍니다.'}
+function render(){const md=modes[s.m];document.documentElement.dataset.ground=s.dark?'dark':'light';
+ $('m1').setAttribute('aria-pressed',s.m===0);$('m3').setAttribute('aria-pressed',s.m===2);$('m2').setAttribute('aria-pressed',s.m===1);$('r0').setAttribute('aria-pressed',s.role===0);$('r1').setAttribute('aria-pressed',s.role===1);$('ground').setAttribute('aria-pressed',s.dark);
+ $('sigl').hidden=!s.m;$('sigl').style.display=s.m?'':'none';$('sig').value=s.sig;$('diag').value=s.diag;
+ $('zoom').hidden=s.m!==2;$('lead').textContent=s.m===2?'왼쪽 세 칸은 작고 흐린 글씨, 오른쪽 세 칸은 가까이서만 읽히는 글씨입니다. 같은 줄은 크기가 같고 바탕도 같습니다.':s.m?'글씨의 평균 밝기를 바탕과 같게 맞췄습니다. 멀리서는 글씨가 뭉개져 바탕처럼 보이는지 확인합니다.':'글씨가 작고 흐려질수록 멀리서 읽기 어려워집니다. 강의자는 읽고 첫 줄은 못 읽는 칸을 찾습니다.';
+ $('t').className=s.m?'mid':'';$('t').innerHTML=(s.m===2?'<tr><th></th><th colspan="3">작고 흐린 글씨</th><th colspan="3">가까이서만 읽히는 글씨</th></tr>':'')+'<tr><th>크기</th>'+md.con.map(c=>`<th>진하기 ${c}%</th>`).join('')+'</tr>'+md.sizes.map((z,r)=>`<tr><th>${z}mm</th>`+md.con.map((c,k)=>`<td data-id="${cell(r,k)}"><button><b>${cell(r,k)}</b><span><canvas></canvas></span><i></i></button></td>`).join('')+'</tr>').join('');
+ document.querySelectorAll('td').forEach((td,i)=>{const nc=md.con.length,r=Math.floor(i/nc),k=i%nc;draw(td.querySelector('canvas'),words[(i*7+s.seed*3+s.m*11)%words.length],md.sizes[r],md.con[k],md.how?md.how[k]:s.m,!!s.m);
+  td.firstChild.onclick=()=>{const q=key(td.dataset.id);s.marks[q]=(s.marks[q]||0)^(s.role?2:1);save();marks()}});
+ if(s.m===2)[0,1].forEach(h=>{const c=$('z'+h);draw(c,'나무',10,60,h,true);const f=Math.max(2,Math.round(110/parseFloat(c.style.height)));c.style.width=parseFloat(c.style.width)*f+'px';c.style.height=parseFloat(c.style.height)*f+'px'});
+ const px=1/(ppm()*(devicePixelRatio||1));$('px').textContent=`지금 화면은 점 하나가 약 ${px.toFixed(2)}mm입니다.`+(px>.7?' 86인치 4K 칠판이라면 약 0.5mm가 나와야 합니다. 윈도우 해상도가 3840×2160인지 확인해 주세요.':'');marks();save()}
+$('m3').onclick=()=>{s.m=2;render()};$('m1').onclick=()=>{s.m=0;render()};$('m2').onclick=()=>{s.m=1;render()};$('r0').onclick=()=>{s.role=0;render()};$('r1').onclick=()=>{s.role=1;render()};
+$('ground').onclick=()=>{s.dark=!s.dark;render()};$('shuffle').onclick=()=>{s.seed=(s.seed+1)%25;render()};
+$('clear').onclick=()=>{for(const k in s.marks)if(k[0]==s.m)delete s.marks[k];save();marks()};
+$('sig').onchange=e=>{s.sig=e.target.value;render()};$('diag').onchange=e=>{const v=+e.target.value;if(v>=5&&v<=200)s.diag=v;render()};
+$('full').onclick=()=>{const f=document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.();f?.catch?.(()=>{$('full').textContent='F11 키를 눌러 주세요'})};
+let rt;addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(render,250)});
+render();document.fonts?.load(font(20),words.join('')).then(render,()=>{});
+}</script></body></html>{% endverbatim %}
