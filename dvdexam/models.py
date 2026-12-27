@@ -17,7 +17,9 @@ class Exam(models.Model):
     SUBJECT_CHOICES = [
         ("tree", "수목"),
         ("disease", "병해"),
-        ("pest", "해충"),
+        ("pest", "해충 전체"),
+        ("pest_first", "해충 1차 대상"),
+        ("pest_past", "해충 2차 기출"),
     ]
     KIND_CHOICES = [
         ("always", "상시시험"),
@@ -355,6 +357,12 @@ def source_pool(subject):
     else:
         from pestid.models import PestQuestion
         qs = PestQuestion.objects.filter(course__is_active=True).exclude(name="")
+        # 해충 암기 화면의 '1차'·'기출' 단추와 같은 기준으로 추린다
+        if subject == "pest_first":
+            from pestid.views import first_round_names
+            qs = qs.filter(name__in=first_round_names())
+        elif subject == "pest_past":
+            qs = qs.filter(exam_stars__gt=0)
     return list(qs)
 
 
@@ -379,7 +387,7 @@ def group_key(subject, question):
     """
     name = (question.name or "").split(",")[0].strip()
 
-    if subject == "pest":
+    if subject.startswith("pest"):
         for suffix in PEST_GROUPS:
             if name.endswith(suffix):
                 return suffix

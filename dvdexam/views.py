@@ -325,10 +325,15 @@ def manage(request):
         attempt_count=Count("attempts", distinct=True),
     ).order_by("-created_at")
 
-    subjects = [
-        {"key": key, "label": label, "count": len(source_pool(key))}
-        for key, label in Exam.SUBJECT_CHOICES
-    ]
+    # "수목 (120종)", "해충 129종 (1차 대상)"
+    subjects = []
+    for key, label in Exam.SUBJECT_CHOICES:
+        count = len(source_pool(key))
+        name, _, note = label.partition(" ")
+        subjects.append({
+            "key": key,
+            "label": f"{name} {count}종 ({note})" if note else f"{name} ({count}종)",
+        })
 
     return render(request, "dvdexam/manage.html", {
         "exams": exams,

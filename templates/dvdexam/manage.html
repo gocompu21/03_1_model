@@ -59,7 +59,7 @@
         }
         .tag.tree { background: #d8f3dc; color: #1b4332; }
         .tag.disease { background: #fde8d8; color: #7a3e12; }
-        .tag.pest { background: #e5e2fb; color: #362b78; }
+        .tag.pest, .tag.pest_first, .tag.pest_past { background: #e5e2fb; color: #362b78; }
         .tag.live { background: #ffd166; color: #5c4300; }
         .tag.always { background: #eef2ef; color: #55605a; }
         .tag.off { background: #f0f0f0; color: #999; }
@@ -100,7 +100,7 @@
                         <label>학습대상</label>
                         <select name="subject" id="subject">
                             {% for s in subjects %}
-                            <option value="{{ s.key }}">{{ s.label }} ({{ s.count }}종)</option>
+                            <option value="{{ s.key }}">{{ s.label }}</option>
                             {% endfor %}
                         </select>
                     </div>

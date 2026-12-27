@@ -43,6 +43,7 @@ def index(request):
 
 
 # 목차와 암기 자료의 이름이 다른 같은 해충 (목차 이름 -> 암기 이름)
+FIRST_ROUND_CODE = r"^7\.[1-5]\.[0-9]+$"
 CHAPTER_ALIAS = {
     "두충밤나방": "큰얼룩무늬밤나방",
     "큰붉은잎밤나방": "왕붉은잎큰나방",
@@ -97,6 +98,12 @@ def _extra():
     return json.loads(EXTRA_PATH.read_text(encoding="utf-8"))
 
 
+def first_round_names():
+    """1차 시험 목차(수목해충학 7.1~7.5)에 있는 해충의 암기 이름. DVD 시험 출제에도 쓴다."""
+    titles = Chapter.objects.filter(code__regex=FIRST_ROUND_CODE).values_list("title", flat=True)
+    return {CHAPTER_ALIAS.get(t.strip(), t.strip()) for t in titles}
+
+
 def _first_round():
     """1차 시험 목차(수목해충학 7.1~7.5)에 있는 해충.
 
@@ -104,7 +111,7 @@ def _first_round():
     """
     names, videos, labels = {}, {}, {}
     # 영상과 지시선 사진은 본문 앞쪽에 있으므로 앞부분만 읽는다 (본문 전체는 무겁다)
-    rows = Chapter.objects.filter(code__regex=r"^7\.[1-5]\.[0-9]+$").values_list(
+    rows = Chapter.objects.filter(code__regex=FIRST_ROUND_CODE).values_list(
         "title", Substr("content__content", 1, 9000)
     )
     for title, head in rows:
