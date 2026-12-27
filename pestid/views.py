@@ -7,6 +7,8 @@ from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
 
+from practice.models import Chapter
+
 from .models import PestAttempt, PestBookmark, PestCourse, PestQuestion
 
 
@@ -36,6 +38,22 @@ def index(request):
     return render(request, "pestid/index.html", {"courses": courses})
 
 
+# 목차와 암기 자료의 이름이 다른 같은 해충 (목차 이름 -> 암기 이름)
+CHAPTER_ALIAS = {
+    "두충밤나방": "큰얼룩무늬밤나방",
+    "큰붉은잎밤나방": "왕붉은잎큰나방",
+    "주홍날개꽃매미": "꽃매미",
+}
+
+
+def _first_round():
+    """1차 시험 목차(수목해충학 7.1~7.5)에 있는 해충. {암기 이름: 목차 이름}"""
+    titles = Chapter.objects.filter(
+        code__regex=r"^7\.[1-5]\.[0-9]+$"
+    ).values_list("title", flat=True)
+    return {CHAPTER_ALIAS.get(t.strip(), t.strip()): t.strip() for t in titles}
+
+
 @login_required
 def memorize(request):
     """해충 암기. 코스 구분 없이 전체 해충을 사진 -> 정보 순으로 넘겨본다.
@@ -49,10 +67,15 @@ def memorize(request):
         PestBookmark.objects.filter(user=request.user).values_list("question_id", flat=True)
     )
 
-    # 시험이 가까울 때는 기출 종만, 또는 내가 등록한 관심 해충만 추려 본다
+    first = _first_round()
+    first_qs = base.filter(name__in=first)
+
+    # 시험이 가까울 때는 기출 종만, 1차 목차에 있는 종만, 또는 내가 등록한 관심 해충만 추려 본다
     scope = request.GET.get("scope", "all")
     if scope == "past":
         selected = base.filter(exam_stars__gt=0)
+    elif scope == "first":
+        selected = first_qs
     elif scope == "marked":
         selected = base.filter(id__in=marked_ids)
     else:
@@ -81,6 +104,7 @@ def memorize(request):
             "extra": [
                 {"label": label, "value": value}
                 for label, value in (
+                    ("목차 이름", first[q.name] if first.get(q.name, q.name) != q.name else ""),
                     ("기주", q.main_host),
                     ("월동처", q.overwinter_place),
                 )
@@ -101,6 +125,8 @@ def memorize(request):
         "order": order,
         "scope": scope,
         "past_count": base.filter(exam_stars__gt=0).count(),
+        "first_count": first_qs.count(),
+        "scope_past_count": sum(1 for q in questions if q.exam_stars > 0),
         "marked_count": len(marked_ids),
         "total_all": total_all,
     })

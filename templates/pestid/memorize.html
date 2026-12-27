@@ -38,6 +38,9 @@
             header { padding: 12px 12px; gap: 8px; }
             header .order-toggle { font-size: 0.72rem; padding: 5px 7px; }
             header > strong { font-size: 0.9rem; }
+            /* 단추가 많아 한 줄에 다 들어가지 않으므로 아랫줄로 내린다 */
+            header { flex-wrap: wrap; }
+            .header-btns { width: 100%; justify-content: center; }
         }
         .scope-tag {
             font-size: 0.7rem;
@@ -48,6 +51,7 @@
         }
         .scope-tag.all { background: rgba(255,255,255,0.22); color: #fff; }
         .scope-tag.past { background: #ffd166; color: #5c4300; }
+        .scope-tag.first { background: #b7e4c7; color: #1b4332; }
         .scope-tag.marked { background: #f0ad00; color: #3d2c00; }
         .container { max-width: 960px; margin: 0 auto; padding: 16px 20px; }
 
@@ -472,6 +476,7 @@
         <a href="{% url 'main:dvd' %}"><i class="fas fa-arrow-left"></i> DVD</a>
         <strong>해충 암기
             {% if scope == 'past' %}<span class="scope-tag past">기출</span>
+            {% elif scope == 'first' %}<span class="scope-tag first">1차</span>
             {% elif scope == 'marked' %}<span class="scope-tag marked">관심</span>
             {% else %}<span class="scope-tag all">전체</span>{% endif %}
         </strong>
@@ -484,6 +489,10 @@
             {% if scope != 'past' %}
             <a href="?scope=past{% if order == 'random' %}&order=random{% endif %}"
                class="order-toggle"><i class="fas fa-star"></i> 기출 {{ past_count }}</a>
+            {% endif %}
+            {% if scope != 'first' and first_count %}
+            <a href="?scope=first{% if order == 'random' %}&order=random{% endif %}"
+               class="order-toggle"><i class="fas fa-book"></i> 1차 {{ first_count }}</a>
             {% endif %}
             {% if scope != 'marked' and marked_count %}
             <a href="?scope=marked{% if order == 'random' %}&order=random{% endif %}"
@@ -526,6 +535,9 @@
             {% if scope != 'past' %}
             <a href="{% url 'pestid:memorize' %}?scope=past"><i class="fas fa-star"></i> 기출 {{ past_count }}종만</a>
             {% endif %}
+            {% if scope != 'first' and first_count %}
+            <a href="{% url 'pestid:memorize' %}?scope=first"><i class="fas fa-book"></i> 1차 {{ first_count }}종만</a>
+            {% endif %}
             {% if scope != 'marked' and marked_count %}
             <a href="{% url 'pestid:memorize' %}?scope=marked"><i class="fas fa-bookmark"></i> 관심 {{ marked_count }}종만</a>
             {% endif %}
@@ -560,8 +572,8 @@
             </div>
             {% if scope != 'past' %}
             <div class="list-filter">
-                <button class="filter-btn on" id="filterAll" type="button">전체 {{ total_all }}</button>
-                <button class="filter-btn" id="filterPast" type="button">기출만 {{ past_count }}</button>
+                <button class="filter-btn on" id="filterAll" type="button">전체 {{ total }}</button>
+                <button class="filter-btn" id="filterPast" type="button">기출만 {{ scope_past_count }}</button>
             </div>
             {% endif %}
             <div class="list-cols">
