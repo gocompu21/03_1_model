@@ -1,8 +1,11 @@
+import html
 import json
 import random
+import re
 
 from django.contrib.auth.decorators import login_required
 from django.db.models import Count, Max
+from django.db.models.functions import Substr
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
@@ -46,12 +49,45 @@ CHAPTER_ALIAS = {
 }
 
 
+# 목차 본문 맨 위에 넣은 소개 영상
+VIDEO_RE = re.compile(
+    r'class="intro-video".*?youtube\.com/embed/([\w-]{11})\?start=(\d+)(?:&amp;end=(\d+))?'
+    r'.*?color:#555;">(.*?) · 출처: <a [^>]*>(.*?)</a>',
+    re.S,
+)
+
+
+def _intro_video(content):
+    """목차 본문에서 소개 영상 정보를 읽는다. 없으면 None."""
+    m = VIDEO_RE.search(content or "")
+    if not m:
+        return None
+    return {
+        "v": m[1],
+        "s": int(m[2]),
+        "e": int(m[3]) if m[3] else None,
+        "label": html.unescape(m[4]),
+        "src": html.unescape(m[5]),
+        "nocc": "unloadModule" in m[0],
+    }
+
+
 def _first_round():
-    """1차 시험 목차(수목해충학 7.1~7.5)에 있는 해충. {암기 이름: 목차 이름}"""
-    titles = Chapter.objects.filter(
-        code__regex=r"^7\.[1-5]\.[0-9]+$"
-    ).values_list("title", flat=True)
-    return {CHAPTER_ALIAS.get(t.strip(), t.strip()): t.strip() for t in titles}
+    """1차 시험 목차(수목해충학 7.1~7.5)에 있는 해충.
+
+    {암기 이름: 목차 이름}, {암기 이름: 소개 영상} 을 돌려준다.
+    """
+    names, videos = {}, {}
+    # 영상은 본문 맨 앞에 있으므로 앞부분만 읽는다 (본문 전체는 무겁다)
+    rows = Chapter.objects.filter(code__regex=r"^7\.[1-5]\.[0-9]+$").values_list(
+        "title", Substr("content__content", 1, 5000)
+    )
+    for title, head in rows:
+        title = title.strip()
+        name = CHAPTER_ALIAS.get(title, title)
+        names[name] = title
+        videos[name] = _intro_video(head)
+    return names, videos
 
 
 @login_required
@@ -67,7 +103,7 @@ def memorize(request):
         PestBookmark.objects.filter(user=request.user).values_list("question_id", flat=True)
     )
 
-    first = _first_round()
+    first, videos = _first_round()
     first_qs = base.filter(name__in=first)
 
     # 시험이 가까울 때는 기출 종만, 1차 목차에 있는 종만, 또는 내가 등록한 관심 해충만 추려 본다
@@ -99,6 +135,7 @@ def memorize(request):
             ],
             "course": q.course.name,
             "taxon": " ".join(x for x in (q.taxon_order, q.taxon_family) if x),
+            "video": videos.get(q.name),
             "stars": q.exam_stars,
             "exam": q.exam_note,
             # 채점 항목은 아니지만 함께 외우면 좋은 참고 정보
