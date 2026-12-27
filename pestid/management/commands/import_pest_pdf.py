@@ -21,6 +21,7 @@ PDF 구조 (전제):
 
 import hashlib
 import io
+import itertools
 import re
 
 from django.core.files.base import ContentFile
@@ -75,11 +76,46 @@ OCCURRENCE_RE = re.compile(
 # 이미지 합성 설정
 MAX_PHOTOS = 6
 MIN_PHOTO_AREA = 20000  # 이보다 작으면 아이콘/장식으로 보고 버린다
-SHEET_WIDTH = 1000
-CELL_GAP = 8
-# 원본 사진 폭의 중앙값이 약 720px이라 2열로 깔면 사진이 절반으로 줄어든다.
-# 사진이 이 수 이하면 세로로 쌓아 한 장을 최대한 크게 보여준다.
-SINGLE_COLUMN_MAX = 3
+SHEET_WIDTH = 1400
+CELL_GAP = 10
+MAX_PER_ROW = 3
+
+
+def _layout_cost(rows, ratios):
+    """배열이 얼마나 보기 나쁜지. 폭 1000 기준으로 잰다."""
+    cost = total = 0
+    for row in rows:
+        height = 1000 / sum(ratios[i] for i in row)
+        total += height
+        # 줄 높이는 600 안팎이 알맞고, 폭 330보다 작은 사진은 알아보기 어렵다
+        cost += ((height - 600) / 260) ** 2 * len(row)
+        cost += sum(max(0, (330 - height * ratios[i]) / 60) ** 2 for i in row)
+        cost += 1.5 * max(0, len(row) - 2)
+    cost += max(0, (total - 1700) / 200) ** 2
+    # 원본 사진 순서는 되도록 지킨다
+    flat = [i for row in rows for i in row]
+    cost += 0.12 * sum(x > y for k, x in enumerate(flat) for y in flat[k + 1:])
+    return cost
+
+
+def _best_rows(ratios):
+    """사진들을 몇 줄로 나눌지 모든 경우를 재어 가장 나은 것을 고른다."""
+    n = len(ratios)
+    best = None
+    for order in itertools.permutations(range(n)):
+        for mask in range(1 << (n - 1)):
+            rows = [[order[0]]]
+            for k in range(1, n):
+                if mask >> (k - 1) & 1:
+                    rows.append([order[k]])
+                else:
+                    rows[-1].append(order[k])
+            if max(map(len, rows)) > MAX_PER_ROW:
+                continue
+            cost = _layout_cost(rows, ratios)
+            if best is None or cost < best[0] - 1e-9:
+                best = (cost, rows)
+    return best[1]
 
 
 class Command(BaseCommand):
@@ -384,31 +420,31 @@ class Command(BaseCommand):
         if not photos:
             return None
 
+        # 사진을 자르지 않고, 줄마다 높이를 맞춰 양 끝이 나란하게 채운다
         photos = photos[:MAX_PHOTOS]
-        cols = 1 if len(photos) <= SINGLE_COLUMN_MAX else 2
-        rows = (len(photos) + cols - 1) // cols
-        cell_w = (SHEET_WIDTH - CELL_GAP * (cols + 1)) // cols
-        cell_h = int(cell_w * (0.72 if cols == 1 else 0.75))
-
-        # 각 사진을 셀에 맞춰 축소한 뒤, 실제로 쓰인 높이만큼만 시트를 잡는다
-        for photo in photos:
-            photo.thumbnail((cell_w, cell_h), Image.LANCZOS)
-        row_heights = [
-            max(p.height for p in photos[r * cols : (r + 1) * cols]) for r in range(rows)
+        ratios = [p.width / p.height for p in photos]
+        rows = _best_rows(ratios)
+        heights = [
+            round((SHEET_WIDTH - CELL_GAP * (len(row) + 1)) / sum(ratios[i] for i in row))
+            for row in rows
         ]
 
         sheet = Image.new(
             "RGB",
-            (SHEET_WIDTH, CELL_GAP + sum(h + CELL_GAP for h in row_heights)),
+            (SHEET_WIDTH, CELL_GAP + sum(h + CELL_GAP for h in heights)),
             (255, 255, 255),
         )
 
         y = CELL_GAP
-        for r in range(rows):
-            for c, photo in enumerate(photos[r * cols : (r + 1) * cols]):
-                x = CELL_GAP + c * (cell_w + CELL_GAP) + (cell_w - photo.width) // 2
-                sheet.paste(photo, (x, y + (row_heights[r] - photo.height) // 2))
-            y += row_heights[r] + CELL_GAP
+        for row, height in zip(rows, heights):
+            x = CELL_GAP
+            for k, i in enumerate(row):
+                width = round(ratios[i] * height)
+                if k == len(row) - 1:
+                    width = SHEET_WIDTH - CELL_GAP - x  # 반올림 오차는 끝 사진이 메운다
+                sheet.paste(photos[i].resize((width, height), Image.LANCZOS), (x, y))
+                x += width + CELL_GAP
+            y += height + CELL_GAP
 
         buffer = io.BytesIO()
         sheet.save(buffer, format="JPEG", quality=80, optimize=True, progressive=True)
