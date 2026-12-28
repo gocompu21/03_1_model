@@ -1,6 +1,7 @@
 {% comment %}
 본문 영상(.intro-video) 밑의 진행 바와 한국어 자막. 영상이 도는 동안에만 있고 끝나면 사라진다.
 유튜브 틀은 본문 단추의 onclick 이 만든다. 여기서는 그 틀을 찾아 시각을 듣고 바를 붙인다.
+유튜브의 진행 바와 가운데 단추는 감추고(controls=0, 도는 동안 틀은 눌리지 않음) 우리 바에서 멈추고 옮긴다.
 자막은 단추의 data-cap='[[초, "글"], ...]' 에서 읽는다(영상 처음부터 센 초).
 {% endcomment %}
 <style>
@@ -9,7 +10,7 @@
         display: flex; align-items: center; justify-content: center;
         background: #111; color: #fff; font-size: 16px; line-height: 1.4; text-align: center; word-break: keep-all;
     }
-    .bv-progress { display: flex; align-items: center; gap: 10px; padding: 0 12px 0 8px; background: #f0f7f4; }
+    .bv-progress { display: flex; align-items: center; gap: 6px; padding: 0 4px; background: #f0f7f4; }
     .bv-bar {
         --p: 0%;
         -webkit-appearance: none; appearance: none;
@@ -32,11 +33,30 @@
         background: #2d6a4f; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
     }
     .bv-bar:focus-visible { outline: 3px solid #ffb300; outline-offset: -3px; }
+    .bv-btn {
+        flex: none; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 6px;
+        display: flex; align-items: center; justify-content: center; background: transparent; color: #2d6a4f; cursor: pointer;
+    }
+    .bv-btn svg { width: 20px; height: 20px; fill: currentColor; }
+    .bv-btn:focus-visible { outline: 3px solid #ffb300; outline-offset: -3px; }
     .bv-time { flex: none; font-size: 14px; color: #2d3b33; font-variant-numeric: tabular-nums; }
 </style>
 <script>
 (function () {
     const YT = 'https://www.youtube.com';
+
+    const ICON = {
+        pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>',
+        play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg>',
+        full: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v2H6v4H4zM14 4h6v6h-2V6h-4zM4 14h2v4h4v2H4zM18 14h2v6h-6v-2h4z"/></svg>'
+    };
+
+    // 유튜브 틀은 단추의 onclick 이 만들므로, 틀기 전에 주소에 '조작 단추 없음'을 넣어 둔다
+    document.querySelectorAll('.intro-video button[onclick*="youtube.com/embed"]').forEach(function (b) {
+        const code = b.getAttribute('onclick');
+        if (code.indexOf('controls=') < 0)
+            b.setAttribute('onclick', code.replace('&playsinline=1', '&playsinline=1&controls=0&disablekb=1'));
+    });
 
     function clock(sec) {
         sec = Math.floor(sec + 0.05);
@@ -53,13 +73,20 @@
         const ui = document.createElement('div');
         ui.className = 'bv-ui';
         ui.innerHTML = (caps.length ? '<div class="bv-cap"></div>' : '') +
-            '<div class="bv-progress"><input type="range" class="bv-bar" min="0" max="1" step="0.1" value="0" ' +
-            'aria-label="영상 진행 위치"><span class="bv-time"></span></div>';
+            '<div class="bv-progress"><button type="button" class="bv-btn bv-play"></button><input type="range" class="bv-bar" min="0" max="1" step="0.1" value="0" ' +
+            'aria-label="영상 진행 위치"><span class="bv-time"></span>' +
+            '<button type="button" class="bv-btn bv-full" aria-label="크게 보기">' + ICON.full + '</button></div>';
         box.after(ui);
         const cap = ui.querySelector('.bv-cap'), bar = ui.querySelector('.bv-bar'), time = ui.querySelector('.bv-time');
-        let ready = false, dragging = false, want = 0, seekAt = 0, tries = 0;
+        const play = ui.querySelector('.bv-play'), full = ui.querySelector('.bv-full');
+        let playing = false, first = null, ready = false, dragging = false, want = 0, seekAt = 0, tries = 0;
 
         function say(o) { if (frame.contentWindow) frame.contentWindow.postMessage(JSON.stringify(o), YT); }
+        function face(on) {
+            playing = on;
+            play.innerHTML = on ? ICON.pause : ICON.play;
+            play.setAttribute('aria-label', on ? '일시정지' : '재생');
+        }
         function paint(pos) {
             const len = Math.max(0, e - s);
             pos = Math.min(Math.max(pos, 0), len);
@@ -96,9 +123,14 @@
             if (!d || typeof d !== 'object') return;
             if (!e && d.duration) e = d.duration;
             if (d.playerState === 0) { close(); return; }
+            if (d.playerState === 1 || d.playerState === 3) { if (!playing) face(true); }
+            else if (typeof d.playerState === 'number' && playing) face(false);
             if (typeof d.currentTime !== 'number') return;
             const t = d.currentTime;
             if (t >= s - 1) ready = true;
+            // 정말 돌기 시작한 뒤에만 틀을 못 누르게 한다. 자동 재생이 막혔거나 광고가 나오면 눌러야 하기 때문
+            if (ready && first === null) first = t;
+            if (first !== null && t > first + 0.5) frame.style.pointerEvents = 'none';
             if (!ready || dragging) return;
             // 옮겨 달라고 한 뒤 잠깐은 옛 시각이 온다
             if (Date.now() - seekAt < 1500 && Math.abs(t - s - want) > 2) return;
@@ -114,6 +146,12 @@
         const watch = new MutationObserver(function () { if (!frame.isConnected) close(); });
         watch.observe(box, { childList: true });
 
+        play.addEventListener('click', function () {
+            say({ event: 'command', func: playing ? 'pauseVideo' : 'playVideo', args: [] });
+        });
+        // 아이폰처럼 크게 보기를 못 하는 기기에서는 단추를 감춘다
+        if (frame.requestFullscreen) full.addEventListener('click', function () { frame.requestFullscreen(); });
+        else full.style.display = 'none';
         bar.addEventListener('pointerdown', function () { dragging = ready; });
         bar.addEventListener('input', function () { want = Number(bar.value); paint(ready ? want : 0); });
         bar.addEventListener('change', function () { dragging = false; seek(want); });
@@ -126,6 +164,7 @@
             k.preventDefault();
             seek(Number(bar.value) + step);
         });
+        face(true);
         paint(0);
     }
 
