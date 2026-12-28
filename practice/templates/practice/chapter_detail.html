@@ -1285,6 +1285,8 @@
     }
     /* 제목 칸은 모든 표에서 가운데 맞춤, 달력의 제목 칸도 다른 표와 같은 폭 (열이 13개인 표가 달력) */
     .chapter-digest th { text-align: center !important; }
+    /* 달력이 없는 총론 절(제1장 등)은 줄 제목을 왼쪽 맞춤 */
+    .chapter-digest:not(:has(col:nth-child(13))) tr:has(> td) > th { text-align: left !important; }
     .chapter-digest table:has(col:nth-child(13)) col:first-child { width: 21% !important; }
     .chapter-digest table:has(col:nth-child(13)) tr > :first-child { white-space: nowrap; }
     @media (max-width: 600px) {
