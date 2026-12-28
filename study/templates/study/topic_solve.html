@@ -121,18 +121,6 @@
         border-radius: 3px;
         padding: 0 2px;
     }
-    /* 이 절의 문제로 고른 까닭 한 줄 */
-    .topic-why {
-        margin: 0 0 14px;
-        padding: 7px 12px;
-        background: #fffaf0;
-        border-left: 3px solid #d93025;
-        font-size: 0.95rem;
-        line-height: 1.5;
-        color: #333;
-    }
-    .topic-why b { color: #1b4332; }
-    .topic-why .at { white-space: nowrap; color: #d93025; font-weight: 700; }
     .question-card {
         background: white;
         border: 1px solid #ccc;
@@ -902,11 +890,8 @@
             </div>
             {% endif %}
 
-            {% if q.topic_marks %}
-            <div class="topic-why"><b>{{ topic_set.title }}</b>에 해당하는 곳:
-                {% for m in q.topic_marks %}<span class="topic-mark" data-at="{{ m.at }}" data-text="{{ m.text }}"><span class="at">{% if m.at == 0 %}문제{% elif m.at == 1 %}①{% elif m.at == 2 %}②{% elif m.at == 3 %}③{% elif m.at == 4 %}④{% else %}⑤{% endif %}</span> {{ m.why }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}
-            </div>
-            {% endif %}
+            {# 이 절의 문제로 고른 까닭이 된 말. 글로는 내놓지 않고 그 자리만 짚는다 #}
+            {% for m in q.topic_marks %}<span class="topic-mark" data-at="{{ m.at }}" data-text="{{ m.text }}" hidden></span>{% endfor %}
 
             <div class="q-choices" data-question-id="{{ q.id }}" data-answer="{{ q.answer }}">
                 <div class="choice-item">
