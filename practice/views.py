@@ -41,12 +41,15 @@ def _exam_star_map(book):
                     question_set__chapter__isnull=False)
             .values_list('question_set__chapter_id',
                          'question__exam__round_number',
-                         'question__number'))
+                         'question__number',
+                         'question_set__subject_id',
+                         'question__subject_id'))
 
     by_chapter = {}
-    for cid, rnd, num in rows:
+    for cid, rnd, num, own, sub in rows:
         if rnd and num:
-            by_chapter.setdefault(cid, set()).add((rnd, num))
+            # 다른 과목 시험에 나온 문제는 같은 회차 안에서 뒤로 보낸다
+            by_chapter.setdefault(cid, set()).add((rnd, bool(own and own != sub), num))
 
     out = {}
     for cid, pairs in by_chapter.items():
@@ -54,7 +57,7 @@ def _exam_star_map(book):
         out[cid] = {
             'n': len(items),
             # 문제마다 회차만 하나씩 (5, 7, 8, 8 꼴). 문제 번호는 목차 안에서 보인다
-            'rounds': [r for r, _ in items],
+            'rounds': [{'n': r, 'other': other} for r, other, _ in items],
         }
     return out
 
@@ -67,10 +70,12 @@ def chapter_list(request, book_id):
     # 최상위 목차만 가져오기 (하위는 템플릿에서 재귀적으로)
     root_chapters = Chapter.objects.filter(book=book, parent=None).order_by('order', 'code')
 
+    exam_stars = _exam_star_map(book)
     response = render(request, 'practice/chapter_list.html', {
         'book': book,
         'root_chapters': root_chapters,
-        'exam_stars': _exam_star_map(book),
+        'exam_stars': exam_stars,
+        'has_other': any(r['other'] for st in exam_stars.values() for r in st['rounds']),
         'video_tour': _video_tour(book),
     })
     # 사이트 기본값(same-origin)이면 유튜브에 사이트 이름이 가지 않을 수 있다. 아이패드에서

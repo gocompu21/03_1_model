@@ -27,7 +27,7 @@
             {% with st=exam_stars|get_item:chapter.id %}
                 {% if st %}
                 <span class="exam-freq" title="기출 {{ st.n }}문항">
-                    {% for r in st.rounds %}<span class="round-badge" data-round="{{ r }}">{{ r }}</span>{% endfor %}
+                    {% for r in st.rounds %}<span class="round-badge{% if r.other %} other{% endif %}" data-round="{{ r.n }}"{% if r.other %} title="다른 과목에서 출제"{% endif %}>{{ r.n }}</span>{% endfor %}
                 </span>
                 {% endif %}
             {% endwith %}

@@ -387,7 +387,9 @@ class OtherSubjectBadgeTests(TestCase):
         ChapterContent.objects.create(chapter=chapter, author=user, content='본문')
         # 목차 목록에는 문제마다 회차만 나온다
         html = self.client.get(reverse('practice:chapter_list', args=[book.id])).content.decode()
-        self.assertEqual(html.count('<span class="round-badge" data-round="11">11</span>'), 2)
+        self.assertEqual(html.count('<span class="round-badge" data-round="11">11</span>'), 1)
+        self.assertEqual(html.count('data-round="11" title="다른 과목에서 출제">11</span>'), 1)
+        self.assertIn('class="freq-note"', html)
         # 주제별 학습 표에는 다른 과목 문제 수가 보인다
         html = self.client.get(f'/study/?tab=topic&subject={pest.id}').content.decode()
         self.assertIn('<span class="other-count">관리학 1</span>', html)

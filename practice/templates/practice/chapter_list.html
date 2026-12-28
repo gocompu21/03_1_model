@@ -442,22 +442,26 @@
         letter-spacing: -0.5px;
         line-height: 20px;
         white-space: nowrap;
-        background: #757575;
+        background: var(--c, #757575);
     }
 
     /* 회차별 색 (용어집과 같은 배색) */
-    .exam-freq .round-badge[data-round="1"] { background: #e53935; }
-    .exam-freq .round-badge[data-round="2"] { background: #d81b60; }
-    .exam-freq .round-badge[data-round="3"] { background: #8e24aa; }
-    .exam-freq .round-badge[data-round="4"] { background: #5e35b1; }
-    .exam-freq .round-badge[data-round="5"] { background: #3949ab; }
-    .exam-freq .round-badge[data-round="6"] { background: #1e88e5; }
-    .exam-freq .round-badge[data-round="7"] { background: #00acc1; }
-    .exam-freq .round-badge[data-round="8"] { background: #00897b; }
-    .exam-freq .round-badge[data-round="9"] { background: #43a047; }
-    .exam-freq .round-badge[data-round="10"] { background: #7cb342; }
-    .exam-freq .round-badge[data-round="11"] { background: #c0ca33; color: #333; }
-    .exam-freq .round-badge[data-round="12"] { background: #ffb300; color: #333; }
+    .exam-freq .round-badge[data-round="1"] { --c: #e53935; }
+    .exam-freq .round-badge[data-round="2"] { --c: #d81b60; }
+    .exam-freq .round-badge[data-round="3"] { --c: #8e24aa; }
+    .exam-freq .round-badge[data-round="4"] { --c: #5e35b1; }
+    .exam-freq .round-badge[data-round="5"] { --c: #3949ab; }
+    .exam-freq .round-badge[data-round="6"] { --c: #1e88e5; }
+    .exam-freq .round-badge[data-round="7"] { --c: #00acc1; }
+    .exam-freq .round-badge[data-round="8"] { --c: #00897b; }
+    .exam-freq .round-badge[data-round="9"] { --c: #43a047; }
+    .exam-freq .round-badge[data-round="10"] { --c: #7cb342; }
+    .exam-freq .round-badge[data-round="11"] { --c: #c0ca33; color: #333; }
+    .exam-freq .round-badge[data-round="12"] { --c: #ffb300; color: #333; }
+    /* 다른 과목(관리학, 병리학 등) 시험에 나온 문제는 속이 빈 막대 */
+    .exam-freq .round-badge.other { background: #fff; color: #222; box-shadow: inset 0 0 0 1.5px var(--c, #757575); }
+    .freq-note { margin: 0 0 14px; color: #333; font-size: 15px; line-height: 1.6; }
+    .freq-note .exam-freq { display: inline-flex; margin: 0 3px; vertical-align: middle; }
 
     /* 링크로 찾아온 목차를 잠깐 짚어 준다 */
     .chapter-item.chapter-hit {
@@ -713,6 +717,10 @@
     <!-- Header removed as per request -->
 
     <div class="chapter-tree">
+        {% if has_other %}
+        <p class="freq-note">막대 하나가 기출 한 문제이고, 숫자는 회차입니다.
+            <span class="exam-freq"><span class="round-badge other" data-round="7">7</span></span>처럼 속이 빈 막대는 다른 과목 시험에 나온 문제입니다.</p>
+        {% endif %}
         {% for chapter in root_chapters %}
             {% include 'practice/_chapter_item.html' with chapter=chapter exam_stars=exam_stars %}
         {% empty %}
