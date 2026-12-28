@@ -1021,9 +1021,9 @@
                 {% if related_terms %}
                 <div style="margin-top: 20px; padding-top: 15px; border-top: 1px dashed #ddd;">
                     <h4 style="font-size: 0.95rem; color: #2d6a4f; margin-bottom: 10px;">🔑 관련 용어</h4>
-                    <div style="display: flex; flex-wrap: wrap; gap: 4px;">
+                    <div class="term-chips" style="display: flex; flex-wrap: wrap; gap: 4px;">
                         {% for term in related_terms %}
-                        <a href="{% url 'glossary:term_detail' term.pk %}" target="glossary_popup" 
+                        <a href="{% url 'glossary:term_detail' term.pk %}" target="glossary_popup" data-term="{{ term.pk }}" 
                            style="display: inline-block; padding: 4px 10px; background: transparent; color: #1b4332; text-decoration: none; border-radius: 4px; font-size: 0.8rem; border: 1px solid #2d6a4f; 
                            {% if term.reference_count > 0 %}
                            border-right-width: 5px; 
@@ -1816,4 +1816,5 @@
     })();
 
 </script>
+{% include 'includes/term_chips.html' %}
 {% endblock %}

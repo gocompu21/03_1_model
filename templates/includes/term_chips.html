@@ -1,0 +1,97 @@
+{# '관련 용어' 배지를 누르면 새 창 대신 배지 아래에 뜻을 펼친다. 배지 묶음에 class="term-chips", 배지에 data-term 을 준다 #}
+<style>
+    .term-chips a.on { background: #2d6a4f !important; color: #fff !important; }
+    .term-chip-panel { margin-top: 10px; padding: 14px 16px; background: #f6faf7; border: 1px solid #d8e8de; border-left: 3px solid #2d6a4f; border-radius: 0 8px 8px 0; font-size: 0.95rem; line-height: 1.55; color: #333; overflow-wrap: anywhere; }
+    .term-chip-panel[hidden] { display: none; }
+    .term-chip-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; font-weight: 700; font-size: 1rem; color: #1b4332; }
+    .term-chip-head button { border: 0; background: transparent; color: #555; font-size: 1.3rem; line-height: 1; cursor: pointer; padding: 4px 8px; }
+    .term-chip-body p { margin: 0 0 5px; }
+    .term-chip-body h3, .term-chip-body h4 { font-size: 0.97rem; color: #2d6a4f; margin: 11px 0 4px; }
+    .term-chip-body > :first-child { margin-top: 0; }
+    .term-chip-body ul, .term-chip-body ol { padding-left: 19px; margin: 4px 0 6px; }
+    .term-chip-body li { margin-bottom: 2px; }
+    .term-chip-body li > p { margin: 0; }
+    .term-chip-body i, .term-chip-body em { font-style: italic; }
+    .term-chip-body img { max-width: 100%; height: auto; }
+    .term-chip-body table { border-collapse: collapse; width: 100%; margin: 8px 0; }
+    .term-chip-body th, .term-chip-body td { border: 1px solid #cfe0d6; padding: 5px 8px; }
+    .term-chip-body .bullet-item { position: relative; padding-left: 1.35em; margin: 3px 0; }
+    .term-chip-body .bullet-item .bullet { position: absolute; left: 0; font-weight: 700; }
+    .term-chip-body .bullet-level2 { margin: 2px 0 2px 1.1em; padding-left: 1.1em; }
+    .term-chip-body .bullet-level2 .bullet { font-weight: 400; }
+    .term-chip-body .bullet-indent { margin-left: 2.8em; }
+    /* 번호 목록 안에 든 글은 목록 들여쓰기가 이미 있으므로 겹쳐 밀지 않는다 */
+    .term-chip-body li .bullet-level1 { margin-left: 0; }
+</style>
+<script>
+    (function () {
+        var cache = {};
+
+        // 상자가 열리고 닫힐 때 누른 배지가 제자리에 있게 한다
+        function hold(link, act) {
+            var box = link;
+            while (box && box !== document.body) {
+                if (/auto|scroll/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight) break;
+                box = box.parentElement;
+            }
+            if (!box || box === document.body) box = document.scrollingElement || document.documentElement;
+            var before = link.getBoundingClientRect().top;
+            act();
+            var diff = link.getBoundingClientRect().top - before;
+            if (Math.abs(diff) > 1) box.scrollTop += diff;
+        }
+
+        function close(chips, panel) {
+            panel.hidden = true;
+            panel.dataset.term = '';
+            chips.querySelectorAll('a.on').forEach(function (a) { a.classList.remove('on'); });
+        }
+
+        function panelFor(chips) {
+            var panel = chips.nextElementSibling;
+            if (panel && panel.classList.contains('term-chip-panel')) return panel;
+            panel = document.createElement('div');
+            panel.className = 'term-chip-panel';
+            panel.hidden = true;
+            panel.innerHTML = '<div class="term-chip-head"><span></span>'
+                + '<button type="button" title="닫기" aria-label="닫기">&times;</button></div>'
+                + '<div class="term-chip-body"></div>';
+            panel.querySelector('button').addEventListener('click', function () { close(chips, panel); });
+            chips.after(panel);
+            return panel;
+        }
+
+        document.addEventListener('click', function (e) {
+            var link = e.target.closest('.term-chips a[data-term]');
+            // 새 탭으로 열려고 누른 것은 그대로 둔다
+            if (!link || e.ctrlKey || e.metaKey || e.shiftKey) return;
+            e.preventDefault();
+            var chips = link.closest('.term-chips'), panel = panelFor(chips), id = link.dataset.term;
+            var body = panel.querySelector('.term-chip-body');
+            if (!panel.hidden && panel.dataset.term === id) {
+                hold(link, function () { close(chips, panel); });
+                return;
+            }
+            chips.querySelectorAll('a.on').forEach(function (a) { a.classList.remove('on'); });
+            link.classList.add('on');
+            panel.dataset.term = id;
+            panel.querySelector('.term-chip-head span').textContent = link.textContent.trim();
+
+            function fill(html) {
+                hold(link, function () { body.innerHTML = html; panel.hidden = false; });
+                if (window.MathJax && MathJax.typesetPromise) MathJax.typesetPromise([body]).catch(function () {});
+            }
+            if (cache[id]) { fill(cache[id]); return; }
+            fill('불러오는 중…');
+            fetch('/glossary/api/term/' + id + '/')
+                .then(function (r) { if (!r.ok) throw r; return r.json(); })
+                .then(function (d) {
+                    cache[id] = d.html || '아직 설명이 없는 용어입니다.';
+                    if (panel.dataset.term === id) fill(cache[id]);
+                })
+                .catch(function () {
+                    if (panel.dataset.term === id) fill('용어를 불러오지 못했습니다.');
+                });
+        });
+    })();
+</script>
