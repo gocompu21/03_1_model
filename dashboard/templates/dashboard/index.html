@@ -636,6 +636,10 @@
                 <i class="fas fa-qrcode"></i>
                 <h3>출석 관리</h3>
             </a>
+            <a href="{% url 'accounts:member_list' %}" class="menu-card">
+                <i class="fas fa-user-slash"></i>
+                <h3>회원 관리</h3>
+            </a>
             <a href="{% url 'dashboard:settings' %}" class="menu-card" style="border-color: #ffc107;">
                 <i class="fas fa-cogs" style="color: #ffc107;"></i>
                 <h3>환경설정</h3>
@@ -775,6 +779,9 @@
             </a>
             <a href="{% url 'accounts:admin_attendance' %}" class="slide-menu-item">
                 <i class="fas fa-qrcode"></i> 출석 관리
+            </a>
+            <a href="{% url 'accounts:member_list' %}" class="slide-menu-item">
+                <i class="fas fa-user-slash"></i> 회원 관리
             </a>
             <a href="{% url 'dashboard:settings' %}" class="slide-menu-item highlight">
                 <i class="fas fa-cogs"></i> 환경설정

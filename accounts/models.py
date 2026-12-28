@@ -63,6 +63,18 @@ class SignupApproval(models.Model):
         self.save(update_fields=["status", "decided_at", "decided_by"])
 
 
+def is_member_deactivated(user):
+    """관리자가 비활성화한 회원인지 여부.
+
+    승인 대기·거부된 신청자도 is_active=False 이므로 가입 승인 기록으로 가려낸다.
+    승인제 이전에 가입해 승인 기록이 없는 회원은 정식 회원으로 본다.
+    """
+    if user.is_active:
+        return False
+    approval = getattr(user, "signup_approval", None)
+    return approval is None or approval.status == "approved"
+
+
 class UserSession(models.Model):
     """사용자 세션 추적 모델"""
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='sessions')

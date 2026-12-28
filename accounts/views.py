@@ -9,7 +9,10 @@ from django.contrib.auth.decorators import login_required, user_passes_test
 from django.contrib import messages
 from django.core.mail import send_mail
 from django.conf import settings
+from django.db.models import Q
+from django.urls import reverse
 from django.utils import timezone
+from django.utils.http import urlencode
 from .forms import SignUpForm, LoginForm
 from .models import SignupApproval, UserSession
 
@@ -118,6 +121,61 @@ def approval_list(request):
     return render(request, "accounts/approval_list.html", {
         "pending": approvals.filter(status="pending"),
         "decided": approvals.exclude(status="pending")[:30],
+    })
+
+
+@user_passes_test(_is_admin)
+def member_list(request):
+    """회원 관리 페이지. 회원을 비활성화하거나 다시 활성화한다.
+
+    회원을 지우면 글과 학습 기록까지 함께 지워지므로 로그인만 막는다.
+    승인 대기·거부된 신청자는 가입 승인 화면에서 다루므로 여기에는 넣지 않는다.
+    """
+    members = User.objects.filter(
+        Q(signup_approval__isnull=True) | Q(signup_approval__status="approved")
+    )
+
+    if request.method == "POST":
+        user_id = request.POST.get("id", "")
+        action = request.POST.get("action")
+        member = members.filter(id=user_id).first() if user_id.isdecimal() else None
+
+        if member is None or action not in ("activate", "deactivate"):
+            messages.error(request, "처리할 수 없는 요청입니다.")
+        elif member == request.user:
+            messages.error(request, "본인 계정의 상태는 바꿀 수 없습니다.")
+        elif member.is_staff or member.is_superuser:
+            messages.error(request, "관리자 계정의 상태는 바꿀 수 없습니다.")
+        else:
+            member.is_active = action == "activate"
+            member.save(update_fields=["is_active"])
+            result = "활성화" if member.is_active else "비활성화"
+            logger.info("회원 %s: %s (처리자 %s)", result, member.username, request.user.username)
+            messages.success(
+                request,
+                f"{member.first_name or member.username}({member.username}) 계정을 {result}했습니다.",
+            )
+
+        query = {k: request.POST[k] for k in ("q", "status") if request.POST.get(k)}
+        url = reverse("accounts:member_list")
+        return redirect(f"{url}?{urlencode(query)}" if query else url)
+
+    q = request.GET.get("q", "").strip()
+    status = request.GET.get("status", "")
+    shown = members
+    if q:
+        shown = shown.filter(Q(first_name__icontains=q) | Q(username__icontains=q))
+    if status == "active":
+        shown = shown.filter(is_active=True)
+    elif status == "inactive":
+        shown = shown.filter(is_active=False)
+
+    return render(request, "accounts/member_list.html", {
+        "members": shown.order_by("first_name", "username"),
+        "q": q,
+        "status": status,
+        "active_count": members.filter(is_active=True).count(),
+        "inactive_count": members.filter(is_active=False).count(),
     })
 
 

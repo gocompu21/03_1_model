@@ -3,6 +3,8 @@ from django.contrib.auth.forms import UserCreationForm, UserChangeForm
 from django.contrib.auth.models import User
 from django.contrib.auth.forms import AuthenticationForm
 
+from .models import is_member_deactivated
+
 
 class SignUpForm(UserCreationForm):
     email = forms.EmailField(
@@ -37,7 +39,7 @@ class LoginForm(AuthenticationForm):
     password = forms.CharField(widget=forms.PasswordInput)
 
     def clean(self):
-        """승인 대기 중이면 그 사실을 알려준다.
+        """승인 대기 중이거나 비활성화된 회원이면 그 사실을 알려준다.
 
         기본 ModelBackend는 비활성 사용자를 인증 단계에서 거절하므로
         confirm_login_allowed까지 가지 않는다. 그래서 인증 실패 시
@@ -56,6 +58,12 @@ class LoginForm(AuthenticationForm):
                     raise forms.ValidationError(
                         "가입 승인 대기 중입니다. 관리자 승인 후 로그인할 수 있습니다.",
                         code="pending_approval",
+                    )
+                if is_member_deactivated(user):
+                    raise forms.ValidationError(
+                        "자격반에 가입하지 않아 계정이 비활성화되었습니다. "
+                        "가입을 원하시면 관리자에게 문의해 주세요.",
+                        code="deactivated",
                     )
                 raise forms.ValidationError(
                     "사용할 수 없는 계정입니다. 관리자에게 문의해 주세요.",

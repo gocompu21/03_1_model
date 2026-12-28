@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>회원 관리 - 나무의사 합격반</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif;
+            background: #f4f7f5;
+            color: #333;
+            padding-bottom: 40px;
+        }
+        header {
+            background: #2d6a4f;
+            color: #fff;
+            padding: 14px 20px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        header a { color: #fff; text-decoration: none; font-weight: 600; }
+        .container { max-width: 820px; margin: 0 auto; padding: 20px; }
+
+        .empty {
+            background: #fff;
+            border-radius: 12px;
+            padding: 40px 20px;
+            text-align: center;
+            color: #9aa8a0;
+            font-size: 0.92rem;
+        }
+        .row {
+            background: #fff;
+            border-radius: 12px;
+            padding: 16px 18px;
+            margin-bottom: 10px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+        }
+        .who { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+        .who .name { font-size: 1.02rem; font-weight: 700; color: #1b4332; }
+        .who .id { color: #7a8b80; font-size: 0.86rem; }
+        .meta {
+            color: #8a9a90;
+            font-size: 0.83rem;
+            line-height: 1.6;
+            margin-top: 6px;
+            word-break: break-all;
+        }
+
+        .guide { color: #6b7c72; font-size: 0.88rem; line-height: 1.6; margin-bottom: 14px; }
+        .msg { padding: 12px 16px; border-radius: 10px; margin-bottom: 12px; font-size: 0.92rem; }
+        .msg.success { background: #d8f3dc; color: #1b4332; }
+        .msg.error { background: #fde8e8; color: #8b2f2f; }
+        .search { display: flex; gap: 8px; margin-bottom: 12px; }
+        .search input {
+            flex: 1; min-width: 0; padding: 11px 14px; font-size: 1rem; font-family: inherit;
+            border: 1px solid #cfdcd4; border-radius: 8px;
+        }
+        button { font-family: inherit; font-weight: 600; font-size: 0.9rem; border: none;
+            border-radius: 8px; padding: 11px 16px; cursor: pointer; white-space: nowrap; }
+        .ok { background: #2d6a4f; color: #fff; }
+        .no { background: #f4e6e6; color: #a83232; }
+        .tabs { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+        .tabs a { padding: 6px 14px; border-radius: 16px; background: #fff; color: #4a5c51;
+            text-decoration: none; font-size: 0.86rem; }
+        .tabs a.on { background: #2d6a4f; color: #fff; }
+        .member { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+        .tag { font-size: 0.76rem; padding: 2px 9px; border-radius: 10px; white-space: nowrap; }
+        .tag.active { background: #d8f3dc; color: #1b4332; }
+        .tag.inactive { background: #fde8e8; color: #8b2f2f; }
+        .locked { color: #9aa8a0; font-size: 0.84rem; white-space: nowrap; }
+    </style>
+</head>
+<body>
+    <header>
+        <a href="{% url 'dashboard:index' %}"><i class="fas fa-arrow-left"></i> 관리메뉴</a>
+        <strong>회원 관리</strong>
+        <a href="{% url 'accounts:approval_list' %}">가입 승인</a>
+    </header>
+
+    <div class="container">
+        {% for message in messages %}
+        <div class="msg {{ message.tags }}">{{ message }}</div>
+        {% endfor %}
+
+        <p class="guide">비활성화하면 로그인만 막힙니다. 글과 학습 기록은 그대로 남고, 언제든 다시 활성화할 수 있습니다.</p>
+
+        <form method="get" class="search">
+            <input type="search" name="q" value="{{ q }}" placeholder="이름 또는 아이디" aria-label="이름 또는 아이디">
+            {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
+            <button type="submit" class="ok"><i class="fas fa-search"></i> 찾기</button>
+        </form>
+
+        <div class="tabs">
+            <a href="?q={{ q|urlencode }}" {% if not status %}class="on"{% endif %}>전체</a>
+            <a href="?status=active&amp;q={{ q|urlencode }}" {% if status == 'active' %}class="on"{% endif %}>활성 {{ active_count }}</a>
+            <a href="?status=inactive&amp;q={{ q|urlencode }}" {% if status == 'inactive' %}class="on"{% endif %}>비활성 {{ inactive_count }}</a>
+        </div>
+
+        {% for m in members %}
+        <div class="row member">
+            <div>
+                <div class="who">
+                    <span class="name">{{ m.first_name|default:m.username }}</span>
+                    <span class="id">{{ m.username }}</span>
+                    {% if m.is_active %}<span class="tag active">활성</span>{% else %}<span class="tag inactive">비활성</span>{% endif %}
+                </div>
+                <div class="meta">
+                    가입 {{ m.date_joined|date:"Y-m-d" }} · 마지막 로그인 {{ m.last_login|date:"Y-m-d H:i"|default:"없음" }}
+                </div>
+            </div>
+            {% if m == request.user or m.is_staff or m.is_superuser %}
+            <span class="locked">관리자</span>
+            {% else %}
+            <form method="post" data-name="{{ m.first_name|default:m.username }} ({{ m.username }})"
+                  onsubmit="return confirm(this.dataset.name + ' 계정을 {% if m.is_active %}비활성화할까요?\n로그인할 수 없게 됩니다.{% else %}다시 활성화할까요?{% endif %}');">
+                {% csrf_token %}
+                <input type="hidden" name="id" value="{{ m.id }}">
+                <input type="hidden" name="q" value="{{ q }}">
+                <input type="hidden" name="status" value="{{ status }}">
+                {% if m.is_active %}
+                <button type="submit" name="action" value="deactivate" class="no">비활성화</button>
+                {% else %}
+                <button type="submit" name="action" value="activate" class="ok">활성화</button>
+                {% endif %}
+            </form>
+            {% endif %}
+        </div>
+        {% empty %}
+        <div class="empty">해당하는 회원이 없습니다.</div>
+        {% endfor %}
+    </div>
+</body>
+</html>
