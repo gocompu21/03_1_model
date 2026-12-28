@@ -234,17 +234,29 @@ def _note_photos(value):
         return value, ""
 
     # 이름을 alt 등 속성에 넣지 않는다. 용어 상세 화면이 낱말을 찾아
-    # 형광 태그로 바꾸므로 속성 안에 있으면 HTML이 깨진다. 이름은 사진 밑에 적는다
+    # 형광 태그로 바꾸므로 속성 안에 있으면 HTML이 깨진다.
+    # 사진이 한 장이면 이름을 오른쪽 위에 두고(자리가 좁으면 밑으로 내려간다),
+    # 여러 장이면 나란히 견주어 보도록 사진마다 밑에 적는다
+    if len(found) == 1:
+        box = (
+            "display:flex;flex-wrap:wrap;align-items:flex-start;gap:4px 10px;"
+            "margin:0 0 6px;"
+        )
+        cap = "flex:1 1 90px;min-width:0;"
+    else:
+        box = "display:inline-block;margin:0 12px 6px 0;vertical-align:top;"
+        cap = "display:block;"
     items = "".join(
-        '<span style="display:inline-block;margin:0 12px 6px 0;vertical-align:top;'
-        'font-size:0.82rem;line-height:1.4;">'
+        '<span class="note-item" style="%sfont-size:0.82rem;line-height:1.4;">'
         '<img loading="lazy" src="%squestions/choice_notes/%s" alt="" '
         'onclick="(window.openLightbox||window.openModal||window.open)(this.src)" '
         'style="display:block;height:110px;width:auto;border-radius:6px;cursor:zoom-in;">'
-        '%s%s</span>'
+        '<span class="note-cap" style="%s">%s%s</span></span>'
         % (
+            box,
             settings.MEDIA_URL,
             name,
+            cap,
             escape(title),
             '<br><a href="%s" target="_blank" rel="noopener" '
             'style="color:#8a8a8a;font-size:0.72rem;text-decoration:none;">%s</a>'
