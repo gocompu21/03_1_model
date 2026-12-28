@@ -1112,6 +1112,38 @@
     .ask-row { display: flex; gap: 8px; align-items: flex-start; }
     .ask-row .link-search-btn { height: 34px; padding: 0 16px; flex-shrink: 0; }
     .ask-row .link-search-btn:disabled { opacity: 0.5; cursor: default; }
+    /* 받아쓰기 단추: 높이는 질의하기와 같게, 누르는 자리는 위아래로 5px 더 넓게 */
+    .ask-mic {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        width: 44px;
+        height: 34px;
+        padding: 0;
+        border: 1px solid #ccc;
+        border-radius: 8px;
+        background: #fff;
+        cursor: pointer;
+    }
+    .ask-mic::after { content: ''; position: absolute; inset: -5px 0; }
+    .ask-mic svg { width: 26px; height: 26px; }
+    .ask-mic:hover { background: #f1f5f2; }
+    .ask-mic:disabled { cursor: default; opacity: 0.5; }
+    .ask-mic.on {
+        border-color: #d93025;
+        background: #fde8e6;
+        animation: ask-mic-on 1.2s ease-out infinite;
+    }
+    @keyframes ask-mic-on {
+        from { box-shadow: 0 0 0 0 rgba(217, 48, 37, 0.55); }
+        to { box-shadow: 0 0 0 9px rgba(217, 48, 37, 0); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .ask-mic.on { animation: none; box-shadow: 0 0 0 3px rgba(217, 48, 37, 0.4); }
+    }
+    .ask-sec { color: #b3261e; font-weight: 700; white-space: nowrap; }
     .ask-choice {
         display: flex;
         gap: 8px;
@@ -1428,6 +1460,15 @@
                     <textarea id="ask-input" class="ask-input" maxlength="1000" rows="1"
                               aria-label="질문"
                               placeholder="{{ chapter.title }}에 대해 바로 질문하세요"></textarea>
+                    <button type="button" id="ask-mic" class="ask-mic" title="말로 질문 적기"
+                            aria-label="말로 질문 적기" aria-pressed="false">
+                        <svg viewBox="0 0 24 24" fill="none" stroke-width="2.4" aria-hidden="true">
+                            <rect x="8.8" y="1.5" width="6.4" height="12.5" rx="3.2" fill="#4285f4"/>
+                            <path d="M5.2 10.8a6.8 6.8 0 0 0 2 4.8" stroke="#fbbc04"/>
+                            <path d="M7.2 15.6a6.8 6.8 0 0 0 11.6-4.8" stroke="#ea4335"/>
+                            <path d="M12 17.6v4.9" stroke="#34a853"/>
+                        </svg>
+                    </button>
                     <button type="button" id="ask-open" class="link-search-btn"
                             aria-expanded="false" aria-controls="ask-choice">질의하기</button>
                 </div>
@@ -1940,6 +1981,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (!q) { askInput.focus(); return; }
         showChoice(false);
         askOpen.disabled = true;
+        askMic.disabled = true;
         setAskStatus('답을 찾고 있습니다. 30초쯤 걸릴 수 있습니다…');
         try {
             const fd = new FormData();
@@ -1983,10 +2025,237 @@ document.addEventListener('DOMContentLoaded', function() {
             setAskStatus({% if user.is_staff %}'답을 끝까지 받지 못했습니다. 글은 만들어졌을 수 있으니 아래 "이미 있는 글 찾아 연결하기"에서 확인해 주세요.'{% else %}'답을 끝까지 받지 못했습니다. 글은 만들어졌을 수 있으니 게시판(질문 공유방)에서 확인해 주세요.'{% endif %}, true);
         } finally {
             askOpen.disabled = false;
+            askMic.disabled = false;
         }
     }
     askChoice.querySelectorAll('.ask-btn')
         .forEach(b => b.addEventListener('click', () => askNow(b.dataset.kind)));
+
+    // ----- 받아쓰기: 말하는 동안 글자가 질문 칸에 들어온다 (제미나이 Live API) -----
+    // 소리는 구글로 바로 가고, 서버는 한 번만 쓰는 임시 토큰만 내준다
+    const askMic = document.getElementById('ask-mic');
+    const DICT_MAX = 60;   // 초
+    const DICT_WS = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=';
+    // 마이크 소리를 16kHz 16비트로 낮춰 0.1초씩 내보낸다
+    const DICT_WORKLET = `registerProcessor('dict-pcm', class extends AudioWorkletProcessor {
+        constructor() { super(); this.sum = 0; this.n = 0; this.pos = 0; this.out = new Int16Array(1600); this.len = 0; }
+        process(inputs) {
+            const ch = inputs[0][0];
+            if (!ch) return true;
+            for (let i = 0; i < ch.length; i++) {
+                this.sum += ch[i]; this.n++; this.pos += 16000;
+                if (this.pos < sampleRate) continue;
+                this.pos -= sampleRate;
+                const v = Math.max(-1, Math.min(1, this.sum / this.n));
+                this.out[this.len++] = v * 32767;
+                this.sum = 0; this.n = 0;
+                if (this.len === 1600) { this.port.postMessage(this.out.slice().buffer); this.len = 0; }
+            }
+            return true;
+        }
+    });`;
+    let dict = null;         // 받아쓰는 중이면 그 상태
+    let askTouched = false;  // 칸을 누른 적이 없으면 커서 자리를 모르므로 글 끝에 넣는다
+    askInput.addEventListener('focus', () => { askTouched = true; });
+
+    function dictMicError(err) {
+        switch (err && err.name) {
+        case 'NotAllowedError': case 'SecurityError':
+            return '마이크 사용이 막혀 있습니다. 브라우저 설정에서 이 사이트의 마이크를 허용한 뒤 다시 눌러 주세요.';
+        case 'NotFoundError': case 'OverconstrainedError':
+            return '마이크를 찾지 못했습니다. 마이크가 연결되어 있는지 확인해 주세요.';
+        case 'NotReadableError': case 'AbortError':
+            return '마이크를 켜지 못했습니다. 다른 앱이 마이크를 쓰고 있는지 확인해 주세요.';
+        }
+        return '받아쓰기를 시작하지 못했습니다. 잠시 뒤에 다시 눌러 주세요.';
+    }
+
+    function dictMicOff(d) {
+        if (d.stream) d.stream.getTracks().forEach(t => { t.onended = null; t.stop(); });
+        if (d.ctx && d.ctx.state !== 'closed') d.ctx.close().catch(function () {});
+        d.stream = null;
+    }
+
+    // 받아쓴 글을 있던 글 사이에 끼워 보여 준다. 있던 글은 건드리지 않는다
+    function dictShow(d) {
+        let text = [...d.done, d.interim].map(s => s.trim()).filter(Boolean).join(' ');
+        if (text && d.before && !/\s$/.test(d.before)) text = ' ' + text;
+        if (text && d.after && !/^\s/.test(d.after)) text += ' ';
+        text = text.slice(0, Math.max(0, askInput.maxLength - d.before.length - d.after.length));
+        askInput.value = d.before + text + d.after;
+        askInput.dispatchEvent(new Event('input', {bubbles: true}));
+        if (!d.after) askInput.scrollTop = askInput.scrollHeight;
+        return text;
+    }
+
+    // 끝내기: 마이크와 연결을 닫고 칸을 돌려준다
+    function dictEnd(d, msg) {
+        if (dict !== d) return;
+        dict = null;
+        clearInterval(d.tick);
+        clearTimeout(d.timer);
+        dictMicOff(d);
+        if (d.ws) { d.ws.onclose = d.ws.onerror = d.ws.onmessage = null; d.ws.close(); }
+        const text = dictShow(d);
+        askInput.readOnly = false;
+        if (text) askInput.setSelectionRange(d.before.length + text.length, d.before.length + text.length);
+        askOpen.disabled = false;
+        askMic.disabled = false;
+        askMic.classList.remove('on');
+        askMic.setAttribute('aria-pressed', 'false');
+        askMic.setAttribute('aria-label', '말로 질문 적기');
+        if (msg) setAskStatus(msg, true);
+        else if (!text) setAskStatus('말소리를 듣지 못했습니다. 마이크 가까이에서 다시 말씀해 주세요.', true);
+        else setAskStatus('받아 적었습니다. 고칠 곳이 없는지 보고 질의하기를 눌러 주세요.');
+    }
+
+    // 멈추기: 끝말이 잘리지 않게 조금 더 듣고, 남은 글까지 받은 뒤 닫는다
+    function dictStop(d) {
+        if (dict !== d || d.stopping || !d.stream) return;
+        d.stopping = true;
+        clearInterval(d.tick);
+        askMic.disabled = true;
+        askMic.classList.remove('on');
+        setAskStatus('마지막 말까지 받아 적는 중입니다…');
+        setTimeout(function () {
+            dictMicOff(d);
+            d.closed = true;
+            if (d.ready) dictFinish(d);
+            else d.timer = setTimeout(() => dictEnd(d, '받아쓰기에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요.'), 6000);
+        }, 300);
+    }
+    function dictFinish(d) {
+        d.ws.send('{"realtimeInput":{"audioStreamEnd":true}}');
+        dictWait(d);
+    }
+    // 남은 글을 기다린다. 말 토막 하나가 끝나도 다음 토막이 더 올 수 있다.
+    // 늦게 이어져 소리를 몰아 보낸 직후라면 구글이 아직 듣는 중이므로 더 기다린다
+    function dictWait(d) {
+        clearTimeout(d.timer);
+        const ms = d.talking ? 4000 : Date.now() - d.ready < 5000 ? 3000 : 1200;
+        d.timer = setTimeout(() => dictEnd(d), ms);
+    }
+
+    function dictSend(d, buf) {
+        let bin = '';
+        new Uint8Array(buf).forEach(b => { bin += String.fromCharCode(b); });
+        d.sent += buf.byteLength / 32000;   // 초
+        d.ws.send(JSON.stringify({realtimeInput: {audio: {data: btoa(bin), mimeType: 'audio/pcm;rate=16000'}}}));
+    }
+
+    function dictMessage(d, msg) {
+        if (msg.setupComplete) {
+            d.ready = Date.now();
+            d.talking = d.queue.length > 0;
+            d.queue.forEach(b => dictSend(d, b));   // 잇는 동안 한 말
+            d.queue = [];
+            if (d.closed) dictFinish(d);
+            return;
+        }
+        const sc = msg.serverContent || {};
+        const va = msg.voiceActivity || {}, act = va.type;
+        if (act === 'ACTIVITY_START' || sc.interimInputTranscription) d.talking = true;
+        if (sc.interimInputTranscription) { d.interim = sc.interimInputTranscription.text || ''; }
+        if (sc.inputTranscription) { d.done.push(sc.inputTranscription.text || ''); d.interim = ''; }
+        if (sc.interimInputTranscription || sc.inputTranscription) dictShow(d);
+        if (sc.generationComplete || act === 'ACTIVITY_END') d.talking = false;
+        if (!d.closed) return;
+        // 보낸 소리의 맨 끝까지 들었다고 하면 바로 닫는다
+        if (act === 'ACTIVITY_END' && parseFloat(va.audioOffset) > d.sent - 0.3) dictEnd(d);
+        else dictWait(d);
+    }
+
+    async function dictStart() {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !AC || !window.AudioWorkletNode) {
+            setAskStatus('이 브라우저에서는 받아쓰기를 쓸 수 없습니다. 크롬이나 사파리에서 열어 주세요.', true);
+            return;
+        }
+        const at = askTouched ? askInput.selectionEnd : askInput.value.length;
+        const d = dict = {
+            before: askInput.value.slice(0, at), after: askInput.value.slice(at),
+            done: [], interim: '', queue: [], ready: 0, sent: 0, talking: false,
+        };
+        askInput.readOnly = true;
+        askOpen.disabled = true;
+        askMic.disabled = true;
+        showChoice(false);
+        setAskStatus('마이크를 켜는 중입니다…');
+        // 토큰은 마이크를 켜는 동안 함께 받아 둔다. 첫 글자가 그만큼 빨리 뜬다
+        const asked = fetch(`{% url 'practice:api_dictate_token' chapter.id %}`, {
+            method: 'POST', headers: {'X-CSRFToken': csrfToken},
+        });
+        asked.catch(function () {});
+        try {
+            d.ctx = new AC();   // 아이폰은 누른 순간에 만들어야 소리가 들어온다
+            d.ctx.resume();
+            d.stream = await navigator.mediaDevices.getUserMedia(
+                {audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
+            if (dict !== d) { dictMicOff(d); return; }   // 그 사이 화면을 떠났다
+            const url = URL.createObjectURL(new Blob([DICT_WORKLET], {type: 'text/javascript'}));
+            await d.ctx.audioWorklet.addModule(url);
+            URL.revokeObjectURL(url);
+            if (dict !== d) return;
+            if (d.ctx.state !== 'running') await d.ctx.resume();
+            const node = new AudioWorkletNode(d.ctx, 'dict-pcm');
+            node.port.onmessage = e => {
+                if (d.closed) return;
+                if (d.ready) dictSend(d, e.data); else d.queue.push(e.data);
+            };
+            d.ctx.createMediaStreamSource(d.stream).connect(node);
+            node.connect(d.ctx.destination);   // 이어야 돌아간다. 소리는 내지 않는다
+            d.stream.getTracks()[0].onended = () => dictStop(d);
+        } catch (err) {
+            dictEnd(d, dictMicError(err));
+            return;
+        }
+
+        const began = Date.now();
+        askMic.disabled = false;
+        askMic.classList.add('on');
+        askMic.setAttribute('aria-pressed', 'true');
+        askMic.setAttribute('aria-label', '받아쓰기 멈추기');
+        setAskStatus('듣고 있습니다. 말씀하세요. 다시 누르면 멈춥니다. ');
+        const sec = document.createElement('span');
+        sec.className = 'ask-sec';
+        sec.setAttribute('aria-hidden', 'true');
+        askStatus.append(sec);
+        const showSec = () => {
+            const s = Math.floor((Date.now() - began) / 1000);
+            sec.textContent = `${Math.min(s, DICT_MAX)}초 / ${DICT_MAX}초`;
+            if (s >= DICT_MAX) dictStop(d);
+        };
+        showSec();
+        d.tick = setInterval(showSec, 250);
+        if (document.hidden) { dictStop(d); return; }
+
+        const cut = () => dictEnd(d, d.done.length || d.interim
+            ? '연결이 끊겨 여기까지만 받아 적었습니다. 마이크를 다시 누르면 이어서 말할 수 있습니다.'
+            : '받아쓰기에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요.');
+        try {
+            const resp = await asked;
+            if (resp.redirected || resp.status === 403) {
+                dictEnd(d, '로그인이 풀렸습니다. 화면을 새로 고쳐 다시 로그인해 주세요.');
+                return;
+            }
+            const data = await resp.json();
+            if (!data.token) { dictEnd(d, data.error || dictMicError()); return; }
+            if (dict !== d) return;
+            const ws = d.ws = new WebSocket(DICT_WS + encodeURIComponent(data.token));
+            ws.binaryType = 'arraybuffer';
+            ws.onopen = () => ws.send(JSON.stringify({setup: {model: 'models/' + data.model}}));
+            ws.onmessage = e => dictMessage(d, JSON.parse(
+                typeof e.data === 'string' ? e.data : new TextDecoder().decode(e.data)));
+            ws.onclose = ws.onerror = cut;
+        } catch (err) {
+            cut();
+        }
+    }
+
+    askMic.addEventListener('click', () => { if (dict) dictStop(dict); else dictStart(); });
+    // 화면을 떠나면 마이크를 끈다
+    document.addEventListener('visibilitychange', () => { if (document.hidden && dict) dictStop(dict); });
+    window.addEventListener('pagehide', () => { if (dict) dictEnd(dict); });
 
     // 연결한 글을 목록 맨 위에 넣는다
     function addLinkedItem(lk) {

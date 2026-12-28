@@ -1,8 +1,12 @@
+import logging
+import re
+import time
 from datetime import timedelta
 
 from django.shortcuts import render, get_object_or_404, redirect
 from django.contrib.auth.decorators import login_required
 from django.contrib.admin.views.decorators import staff_member_required
+from django.conf import settings
 from django.http import JsonResponse
 from django.views.decorators.http import require_POST
 from django.contrib import messages
@@ -13,6 +17,8 @@ from django.utils import timezone
 import openpyxl
 from .models import Book, Chapter, PracticeQuestion, PracticeAttempt, ChapterContent, ChapterPost
 from .safe_html import clean_body, clean_title
+
+logger = logging.getLogger(__name__)
 
 
 @login_required
@@ -413,6 +419,85 @@ def api_post_hit(request, post_id):
 
     hits = Post.objects.filter(id=post_id).values_list('hits', flat=True).first()
     return JsonResponse({'ok': True, 'counted': True, 'hits': hits})
+
+
+# ----- 질문 받아쓰기 (제미나이 Live API) -----
+# 소리는 브라우저가 구글로 바로 보낸다. 서버는 한 번만 쓰는 임시 토큰만 내준다.
+# 토큰에 모델과 설정이 묶여 있어 다른 일에는 쓸 수 없다
+DICTATE_MODEL = 'gemini-transcribe-live-1'
+DICTATE_TOKEN_URL = 'https://generativelanguage.googleapis.com/v1beta/auth_tokens'
+DICTATE_START_SECONDS = 30   # 토큰을 받고 이 안에 이어야 한다
+DICTATE_LIFE_SECONDS = 100   # 잇기 30초 + 받아쓰기 60초 + 마무리
+DICTATE_LIMIT = 10           # 한 사람이 DICTATE_WINDOW 초 동안 쓸 수 있는 횟수
+DICTATE_WINDOW = 300
+
+
+def _dictate_words(chapter):
+    """받아쓰기가 전문용어를 알아듣게 돕는 낱말. 이 목차 본문에 나오는 말이 앞에 온다."""
+    from glossary.models import Term
+
+    titles = [chapter.title, *Chapter.objects.filter(book=chapter.book)
+              .values_list('title', flat=True)]
+    # "외골격 (외표피, 원표피)" 같은 제목은 낱말로 쪼갠다
+    words = [w.strip() for t in titles for w in re.split(r'[(),·/]', t)]
+    words = [w for w in words if re.fullmatch(r'[가-힣A-Za-z0-9-]+', w)]
+    words += Term.objects.filter(
+        subjects__name=chapter.book.subject).values_list('word', flat=True)
+    content = ChapterContent.objects.filter(chapter=chapter).first()
+    text = f"{chapter.title} {content.content if content else ''}"
+    words = dict.fromkeys(w for w in words if 2 <= len(w) <= 20)
+    return sorted(words, key=lambda w: w not in text)[:1000]   # 구글 한도 1,000개
+
+
+@login_required
+@require_POST
+def api_dictate_token(request, chapter_id):
+    """받아쓰기에 한 번만 쓸 임시 토큰을 내준다. API 키는 브라우저로 나가지 않는다."""
+    import requests
+
+    chapter = get_object_or_404(Chapter, id=chapter_id)
+
+    now = time.time()
+    used = [t for t in request.session.get('dictate_used', []) if now - t < DICTATE_WINDOW]
+    if len(used) >= DICTATE_LIMIT:
+        return JsonResponse(
+            {'error': '받아쓰기를 짧은 시간에 여러 번 쓰셨습니다. 몇 분 뒤에 다시 눌러 주세요.'},
+            status=429)
+    request.session['dictate_used'] = used + [now]
+    request.session.save()   # 거의 동시에 온 요청도 세도록 먼저 적어 둔다
+
+    def after(seconds):
+        return (timezone.now() + timedelta(seconds=seconds)).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+    try:
+        resp = requests.post(
+            DICTATE_TOKEN_URL,
+            headers={'x-goog-api-key': settings.GEMINI_API_KEY or ''},
+            json={
+                'uses': 1,
+                'newSessionExpireTime': after(DICTATE_START_SECONDS),
+                'expireTime': after(DICTATE_LIFE_SECONDS),
+                'bidiGenerateContentSetup': {
+                    'model': f'models/{DICTATE_MODEL}',
+                    'generationConfig': {'responseModalities': ['TEXT']},
+                    'inputAudioTranscription': {
+                        'languageCodes': ['ko-KR'],
+                        'customVocabulary': _dictate_words(chapter),
+                    },
+                },
+            },
+            timeout=10)
+        if resp.status_code == 429:
+            logger.warning('받아쓰기 토큰 한도 초과: %s', resp.text[:300])
+            return JsonResponse(
+                {'error': '받아쓰기를 쓰는 분이 많습니다. 잠시 뒤에 다시 눌러 주세요.'}, status=429)
+        resp.raise_for_status()
+        token = resp.json()['name']
+    except (requests.RequestException, ValueError, KeyError):
+        logger.exception('받아쓰기 토큰을 받지 못함')
+        return JsonResponse(
+            {'error': '받아쓰기를 시작하지 못했습니다. 잠시 뒤에 다시 눌러 주세요.'}, status=502)
+    return JsonResponse({'token': token, 'model': DICTATE_MODEL})
 
 
 def _chapter_exam_sets(chapter):

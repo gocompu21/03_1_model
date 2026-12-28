@@ -1,17 +1,21 @@
+import json
 from datetime import timedelta
 from types import SimpleNamespace
+from unittest import mock
 
+import requests
 from django.contrib.auth.models import User
-from django.test import SimpleTestCase, TestCase
+from django.test import Client, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
 from bbs.models import Post, PostType
 from chat.views import _photos_html
+from glossary.models import Subject, Term
 
 from .models import Book, Chapter, ChapterContent, ChapterPost
 from .safe_html import clean_body, clean_title
-from .views import _qa_body, _qa_preview
+from .views import DICTATE_LIMIT, _qa_body, _qa_preview
 
 
 class ChapterAskTests(TestCase):
@@ -279,3 +283,77 @@ class VideoTourTests(TestCase):
             self.assertEqual(r.status_code, 200)
             self.assertNotContains(r, 'vtOpen')
             self.assertNotContains(r, 'vtData')
+
+
+@override_settings(GEMINI_API_KEY='secret-key')
+class DictateTokenTests(TestCase):
+    """질문 받아쓰기: 회원에게 한 번만 쓰는 임시 토큰을 내준다. 구글은 흉내 낸다"""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.member = User.objects.create_user('member', password='x')
+        book = Book.objects.create(name='수목해충학', subject='수목해충학')
+        cls.chapter = Chapter.objects.create(book=book, code='1.1', title='외골격 (외표피, 원표피 등)')
+        Chapter.objects.create(book=book, code='1.2', title='대벌레')
+        ChapterContent.objects.create(
+            chapter=cls.chapter, author=cls.member, content='왁스층은 물을 막는다')
+        subject = Subject.objects.create(name='수목해충학')
+        for word in ('가루이류', '왁스층'):
+            Term.objects.create(word=word, content='-').subjects.add(subject)
+        cls.url = reverse('practice:api_dictate_token', args=[cls.chapter.id])
+
+    def ask(self, status=200, body=None, error=None):
+        resp = requests.Response()
+        resp.status_code = status
+        resp._content = json.dumps({'name': 'auth_tokens/abc'} if body is None else body).encode()
+        with mock.patch('requests.post', return_value=resp, side_effect=error) as post:
+            r = self.client.post(self.url)
+        self.assertNotIn('secret-key', r.content.decode())
+        return r, post
+
+    def test_token(self):
+        self.client.force_login(self.member)
+        r, post = self.ask()
+        self.assertEqual(r.json(), {'token': 'auth_tokens/abc', 'model': 'gemini-transcribe-live-1'})
+        sent = post.call_args.kwargs['json']
+        self.assertEqual(sent['uses'], 1)
+        # 본문에 나오는 말이 앞에 온다
+        setup = sent['bidiGenerateContentSetup']['inputAudioTranscription']
+        self.assertEqual(setup['languageCodes'], ['ko-KR'])
+        self.assertEqual(setup['customVocabulary'], ['외골격', '외표피', '왁스층', '대벌레', '가루이류'])
+
+    def test_who_can_call(self):
+        self.assertEqual(self.ask()[0].status_code, 302)   # 비로그인
+        self.client.force_login(self.member)
+        self.assertEqual(self.client.get(self.url).status_code, 405)
+        strict = Client(enforce_csrf_checks=True)
+        strict.force_login(self.member)
+        self.assertRedirects(strict.post(self.url), reverse('accounts:user_login'),
+                             fetch_redirect_response=False)
+
+    def test_limit(self):
+        self.client.force_login(self.member)
+        for _ in range(DICTATE_LIMIT):
+            self.assertEqual(self.ask()[0].status_code, 200)
+        r, post = self.ask()
+        self.assertEqual(r.status_code, 429)
+        self.assertIn('여러 번', r.json()['error'])
+        post.assert_not_called()
+
+    def test_google_errors_are_hidden(self):
+        self.client.force_login(self.member)
+        for kwargs, status in (({'status': 429, 'body': {'error': 'quota detail'}}, 429),
+                               ({'status': 400, 'body': {'error': 'quota detail'}}, 502),
+                               ({'body': {}}, 502),
+                               ({'error': requests.Timeout('quota detail')}, 502)):
+            with self.assertLogs('practice.views', 'WARNING'):
+                r, _ = self.ask(**kwargs)
+            self.assertEqual(r.status_code, status)
+            self.assertIn('다시 눌러 주세요', r.json()['error'])
+            self.assertNotIn('quota', r.content.decode())
+
+    def test_button_is_before_ask(self):
+        self.client.force_login(self.member)
+        html = self.client.get(reverse('practice:chapter_detail', args=[self.chapter.id])).content.decode()
+        spots = [html.index(s) for s in ('id="ask-input"', 'id="ask-mic"', 'id="ask-open"')]
+        self.assertEqual(spots, sorted(spots))

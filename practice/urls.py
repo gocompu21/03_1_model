@@ -17,6 +17,7 @@ urlpatterns = [
     path('content/<int:content_id>/edit/', views.content_update, name='content_update'),
     # BBS 게시글 연결 API
     path('chapter/<int:chapter_id>/api/search-posts/', views.api_search_bbs_posts, name='api_search_bbs_posts'),
+    path('chapter/<int:chapter_id>/api/dictate-token/', views.api_dictate_token, name='api_dictate_token'),
     path('chapter/<int:chapter_id>/api/link-post/', views.api_link_post, name='api_link_post'),
     path('api/post/<int:post_id>/hit/', views.api_post_hit, name='api_post_hit'),
     path('chapter/<int:chapter_id>/api/unlink-post/', views.api_unlink_post, name='api_unlink_post'),
