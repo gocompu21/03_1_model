@@ -121,6 +121,18 @@
         border-radius: 3px;
         padding: 0 2px;
     }
+    /* 이 절의 문제로 고른 까닭 한 줄 */
+    .topic-why {
+        margin: 0 0 14px;
+        padding: 7px 12px;
+        background: #fffaf0;
+        border-left: 3px solid #d93025;
+        font-size: 0.95rem;
+        line-height: 1.5;
+        color: #333;
+    }
+    .topic-why b { color: #1b4332; }
+    .topic-why .at { white-space: nowrap; color: #d93025; font-weight: 700; }
     .question-card {
         background: white;
         border: 1px solid #ccc;
@@ -887,6 +899,12 @@
             {% if q.image %}
             <div style="text-align: center; margin-bottom: 20px;">
                 <img loading="lazy" src="{{ q.image.url }}" style="max-width: 100%; max-height: 400px; border: 1px solid #ccc;">
+            </div>
+            {% endif %}
+
+            {% if q.topic_marks %}
+            <div class="topic-why"><b>{{ topic_set.title }}</b>에 해당하는 곳:
+                {% for m in q.topic_marks %}<span class="topic-mark" data-at="{{ m.at }}" data-text="{{ m.text }}"><span class="at">{% if m.at == 0 %}문제{% elif m.at == 1 %}①{% elif m.at == 2 %}②{% elif m.at == 3 %}③{% elif m.at == 4 %}④{% else %}⑤{% endif %}</span> {{ m.why }}</span>{% if not forloop.last %}, {% endif %}{% endfor %}
             </div>
             {% endif %}
 
@@ -1765,6 +1783,43 @@
         });
     })();
 
+
+    // 이 절의 문제로 고른 까닭이 된 말을 문제와 선지에서 짚는다.
+    // 제목 낱말이 문제에 나오지 않는 절(1.1 곤충의 중요성 등)도 어디를 볼지 알 수 있게 한다
+    (function () {
+        function paint(root, text) {
+            // 용어 링크나 기울임으로 글이 나뉘어 있으므로 글자 조각을 이어 붙여 찾는다. 빈칸 차이는 넘긴다
+            var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), n, all = '', at = [];
+            while ((n = walker.nextNode())) {
+                if (n.parentElement.closest('.choice-num, .choice-note, .term-panel, .q-round-info, mjx-container, script, style')) continue;
+                for (var i = 0; i < n.nodeValue.length; i++) {
+                    if (/\s/.test(n.nodeValue[i])) continue;
+                    all += n.nodeValue[i];
+                    at.push([n, i]);
+                }
+            }
+            var want = text.replace(/\s+/g, ''), from = want ? all.indexOf(want) : -1;
+            if (from < 0) return;
+            var runs = [];
+            at.slice(from, from + want.length).forEach(function (p) {
+                var r = runs[runs.length - 1];
+                if (r && r[0] === p[0]) r[2] = p[1]; else runs.push([p[0], p[1], p[1]]);
+            });
+            runs.forEach(function (r) {
+                var range = document.createRange(), span = document.createElement('span');
+                span.className = 'title-term';
+                range.setStart(r[0], r[1]);
+                range.setEnd(r[0], r[2] + 1);
+                range.surroundContents(span);
+            });
+        }
+        document.querySelectorAll('.topic-mark[data-text]').forEach(function (m) {
+            var card = m.closest('.question-card'), no = m.dataset.at;
+            var root = no === '0' ? card.querySelector('.q-content')
+                                  : card.querySelectorAll('.q-choices .choice-item')[no - 1];
+            if (root) paint(root, m.dataset.text);
+        });
+    })();
 
     // 제목과 관련된 용어를 문제 본문에서 짚어 준다.
     // 무엇을 묻는 문제인지 눈에 들어오게 하려는 것

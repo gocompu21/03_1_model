@@ -665,6 +665,9 @@ def topic_solve(request, set_id):
     # 문제 가져오기 (순서대로)
     items = topic_set.items.select_related('question__exam', 'question__subject').order_by('order')
     questions = [item.question for item in items]
+    # 이 절의 문제로 고른 까닭이 된 자리 (화면에서 짚어 준다)
+    for item in items:
+        item.question.topic_marks = item.marks or []
     
     if request.method == 'POST':
         # 채점 및 결과 저장

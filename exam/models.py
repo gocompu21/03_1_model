@@ -123,6 +123,9 @@ class TopicQuestionSetItem(models.Model):
     question_set = models.ForeignKey(TopicQuestionSet, on_delete=models.CASCADE, related_name='items')
     question = models.ForeignKey(Question, on_delete=models.CASCADE)
     order = models.IntegerField(verbose_name="순서")
+    marks = models.JSONField(
+        default=list, blank=True, verbose_name="고른 이유가 된 자리",
+        help_text='[{"at": 0(문제) 또는 1~5(선지), "text": "짚을 말", "why": "짧은 이유"}]')
     
     class Meta:
         ordering = ['order']
