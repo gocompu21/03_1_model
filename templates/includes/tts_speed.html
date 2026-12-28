@@ -1,4 +1,4 @@
 {# 해설 듣기 배속 — 누를 때마다 다음 배속으로 바뀌는 단추 하나. 화면마다 있는 setTTSSpeed() 가 모든 단추의 글자를 함께 바꾼다 #}
 <button type="button" class="tts-speed-selector" data-speeds="{{ speeds }}" data-now="1" title="누를 때마다 배속이 바뀝니다" aria-label="해설 듣기 배속 바꾸기"
     onclick="var s=this.dataset.speeds.split(' '); setTTSSpeed(s[(s.indexOf(this.dataset.now)+1)%s.length]);"
-    style="margin-left:-15px; padding:2px 4px; border:none; background:none; color:#2196f3; font-size:0.9em; font-weight:bold; cursor:pointer;">1.0배</button>
+    style="margin-left:-9px; padding:1px 8px; border:1px solid #90caf9; border-radius:12px; background:#eef6fe; color:#2196f3; font-size:0.9em; font-weight:bold; cursor:pointer;">1.0배</button>
