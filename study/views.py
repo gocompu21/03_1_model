@@ -49,10 +49,13 @@ def index(request):
     topic_sets_data = []
     for ts in topic_sets_qs:
         round_counts = defaultdict(int)
-        other_counts = defaultdict(int)   # 다른 과목 시험에 나온 문제 수
+        other_counts = defaultdict(int)   # 다른 과목 시험에 나온 문제 수: 과목별
+        other_rounds = defaultdict(int)   # 같은 것을 회차별로
         for item in ts.items.all():
             if item.question and item.question.subject_id != ts.subject_id:
                 other_counts[item.question.subject.name.removeprefix('수목')] += 1
+                if item.question.exam:
+                    other_rounds[item.question.exam.round_number] += 1
             if item.question and item.question.exam:
                 round_counts[item.question.exam.round_number] += 1
         
@@ -64,6 +67,7 @@ def index(request):
             'created_at': ts.created_at,
             'round_counts': dict(round_counts),
             'other_counts': sorted(other_counts.items()),
+            'other_rounds': dict(other_rounds),
         })
     
     return render(request, "study/index.html", {
