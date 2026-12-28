@@ -44,12 +44,15 @@ def index(request):
     topic_sets_qs = TopicQuestionSet.objects.filter(
         is_public=True,
         subject=selected_subject
-    ).prefetch_related('items__question__exam').order_by('order', '-created_at')
+    ).prefetch_related('items__question__exam', 'items__question__subject').order_by('order', '-created_at')
     
     topic_sets_data = []
     for ts in topic_sets_qs:
         round_counts = defaultdict(int)
+        other_counts = defaultdict(int)   # 다른 과목 시험에 나온 문제 수
         for item in ts.items.all():
+            if item.question and item.question.subject_id != ts.subject_id:
+                other_counts[item.question.subject.name.removeprefix('수목')] += 1
             if item.question and item.question.exam:
                 round_counts[item.question.exam.round_number] += 1
         
@@ -57,9 +60,10 @@ def index(request):
             'id': ts.id,
             'title': ts.title,
             'description': ts.description,
-            'total': ts.items.count(),
+            'total': len(ts.items.all()),
             'created_at': ts.created_at,
-            'round_counts': dict(round_counts)
+            'round_counts': dict(round_counts),
+            'other_counts': sorted(other_counts.items()),
         })
     
     return render(request, "study/index.html", {

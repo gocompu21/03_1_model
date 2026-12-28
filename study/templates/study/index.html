@@ -443,6 +443,9 @@
     }
     
     .title-cell a:hover { color: #1b4332; }
+    /* 합계 가운데 다른 과목 시험에 나온 문제 수 */
+    .other-counts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+    .other-counts span { background: #1e5a8a; color: #fff; font-size: 14px; font-weight: 700; line-height: 1.4; padding: 1px 9px; border-radius: 11px; white-space: nowrap; }
     
     .count-cell {
         font-size: 0.9rem;
@@ -994,6 +997,7 @@
                     <tr>
                         <td class="title-cell">
                             <a href="{% url 'study:topic_solve' set.id %}">{{ set.title }}</a>
+                            {% if set.other_counts %}<div class="other-counts">{% for name, n in set.other_counts %}<span>{{ name }} {{ n }}</span>{% endfor %}</div>{% endif %}
                         </td>
                         {% for r in rounds %}
                         <td class="count-cell {% if set.round_counts|get_item:r %}has-count{% endif %}">

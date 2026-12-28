@@ -384,3 +384,6 @@ class OtherSubjectBadgeTests(TestCase):
             self.assertEqual(html.count('class="other-subject"'), 1)
             self.assertLess(html.index('문제 30'), html.index('수목관리학에서 출제'))
             self.assertLess(html.index('수목관리학에서 출제'), html.index('문제 121'))
+        # 주제별 학습 표에는 다른 과목 문제 수가 보인다
+        html = self.client.get(f'/study/?tab=topic&subject={pest.id}').content.decode()
+        self.assertIn('<div class="other-counts"><span>관리학 1</span></div>', html)
