@@ -412,13 +412,22 @@
 
     /* 기출 빈도 — 용어집 화면과 같은 모양 (막대 + 문항 수 + 회차 배지) */
     .exam-freq {
-        display: inline-flex;
-        align-items: center;
+        display: flex;
+        flex: 1 1 0;
+        min-width: 0;
         gap: 2px;
-        margin-left: 8px;
         flex-wrap: wrap;
-        vertical-align: middle;
     }
+
+    /* 제목과 막대를 두 칸으로 나눈다. 막대가 다음 줄로 넘어가도 제목 밑으로
+       들어가지 않고 첫 막대가 시작한 자리에서 이어진다 */
+    .chapter-title:has(> .exam-freq) {
+        display: flex;
+        align-items: center;
+        gap: 4px 10px;
+        min-width: 0;
+    }
+    .chapter-title > .chapter-name { flex: 0 0 auto; max-width: 70%; }
 
     /* 안테나 막대처럼 세로로 길고 가늘게. 12 처럼 두 자리여도 같은 너비 */
     .exam-freq .round-badge {
@@ -460,10 +469,10 @@
 
     /* 좁은 화면에서도 배지를 보인다 */
     @media (max-width: 640px) {
-        .exam-freq {
-            margin-left: 4px;
-            gap: 2px;
-        }
+        /* 좁아서 제목 옆에 다 못 들어가면 막대 전체가 제목 아래 줄로 내려간다 */
+        .chapter-title:has(> .exam-freq) { flex-wrap: wrap; }
+        .chapter-title > .chapter-name { max-width: 100%; }
+        .exam-freq { flex: 0 1 auto; }
     }
 
     /* 문제 수 배지 */

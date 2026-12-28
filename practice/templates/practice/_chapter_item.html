@@ -18,10 +18,11 @@
     <a href="{% url 'practice:chapter_detail' chapter.id %}" class="chapter-link">
         <span class="chapter-code">{{ chapter.code }}</span>&nbsp;&nbsp;
         <span class="chapter-title">
-            {{ chapter.title }}
+            <span class="chapter-name">{{ chapter.title }}
             {% if chapter|has_content %}
                 <span style="margin-left: 2px; font-size: 0.8em; position: relative; top: -2px;" title="학습 컨텐츠 있음">📝</span>
             {% endif %}
+            </span>
             {# 기출 — 문제마다 회차 배지 하나 #}
             {% with st=exam_stars|get_item:chapter.id %}
                 {% if st %}
