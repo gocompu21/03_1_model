@@ -1,0 +1,16 @@
+{# 용어 뜻이 길면 위의 × 까지 다시 올라가야 하므로 상자 맨 아래에도 닫기를 둔다. 닫으면 눌렀던 용어 자리로 돌아간다 #}
+<style>
+    .term-panel-bottom { display: block; margin: 12px auto 0; padding: 7px 26px; border: 1px solid #2d6a4f; border-radius: 6px; background: #fff; color: #1b4332; font: inherit; font-weight: 700; cursor: pointer; }
+    .term-panel-bottom:hover { background: #eaf5ee; }
+</style>
+<script>
+    function closeTermPanel(btn) {
+        var panel = btn.closest('.term-panel, .term-chip-panel, .term-inline-detail');
+        // 어느 용어를 눌러 연 상자인지는 닫으면 지워지므로 먼저 찾아 둔다
+        var card = btn.closest('.question-card') || document, id = panel.dataset.termId;
+        var link = id ? card.querySelector('a[onclick*="showTermInline(this, ' + id + ')"]')
+                      : card.querySelector('.term-link.on, .term-badge.on, .term-chips a.on');
+        panel.querySelector('.term-panel-close, .term-chip-head button, [onclick*="term-inline-detail"]').click();
+        if (link) link.scrollIntoView({ block: 'center' });
+    }
+</script>

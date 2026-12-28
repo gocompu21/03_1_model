@@ -2481,7 +2481,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     '<div class="term-panel-head">'
                     + '<span class="term-panel-word"></span>'
                     + '<button type="button" class="term-panel-close" title="닫기">&times;</button>'
-                    + '</div><div class="term-panel-body"></div>';
+                    + '</div><div class="term-panel-body"></div><button type="button" class="term-panel-bottom" onclick="closeTermPanel(this)">닫기</button>';
                 panel.querySelector('.term-panel-close')
                      .addEventListener('click', function () {
                          panel.classList.remove('open');
@@ -2724,4 +2724,5 @@ document.addEventListener('DOMContentLoaded', function() {
     })();
 
 </script>
+{% include 'includes/term_panel_bottom.html' %}
 {% endblock %}

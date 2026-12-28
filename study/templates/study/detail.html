@@ -1605,7 +1605,8 @@
                         <span onclick="const p=this.closest('.term-inline-detail'); p.style.display='none'; p.dataset.termId='';"
                               style="cursor:pointer; color:#aaa; padding:0 4px;">✕</span>
                     </div>
-                    <div class="markdown-content" style="font-size:1rem; line-height:1.65; color:#1a1a1a;">${data.html}</div>`;
+                    <div class="markdown-content" style="font-size:1rem; line-height:1.65; color:#1a1a1a;">${data.html}</div>
+                    <button type="button" class="term-panel-bottom" onclick="closeTermPanel(this)">닫기</button>`;
                 markLabels(panel);
                 if (window.MathJax && MathJax.typesetPromise) MathJax.typesetPromise([panel]);
             })
@@ -2295,7 +2296,7 @@
                 '<div class="term-panel-head">'
                 + '<span class="term-panel-word"></span>'
                 + '<button type="button" class="term-panel-close" title="닫기">&times;</button>'
-                + '</div><div class="term-panel-body"></div>';
+                + '</div><div class="term-panel-body"></div><button type="button" class="term-panel-bottom" onclick="closeTermPanel(this)">닫기</button>';
             card.appendChild(panel);
             panel.querySelector('.term-panel-close')
                  .addEventListener('click', function () {
@@ -2398,5 +2399,6 @@
     })();
 
     </script>
+{% include 'includes/term_panel_bottom.html' %}
 {% include 'includes/exp_toggle_label.html' %}
 {% endblock %}

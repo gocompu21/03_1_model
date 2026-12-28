@@ -1327,7 +1327,7 @@
                 '<div class="term-panel-head">'
                 + '<span class="term-panel-word"></span>'
                 + '<button type="button" class="term-panel-close" title="닫기">&times;</button>'
-                + '</div><div class="term-panel-body"></div>';
+                + '</div><div class="term-panel-body"></div><button type="button" class="term-panel-bottom" onclick="closeTermPanel(this)">닫기</button>';
             card.appendChild(panel);
             panel.querySelector('.term-panel-close')
                  .addEventListener('click', function () {
@@ -1430,6 +1430,7 @@
     })();
 
     </script>
+{% include 'includes/term_panel_bottom.html' %}
 {% include 'includes/lightbox.html' %}
 </body>
 
