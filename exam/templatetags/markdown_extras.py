@@ -218,10 +218,14 @@ NOTE_PHOTO_RE = re.compile(
     r"(?:\|([^|\]]+)\|(https://(?:commons\.wikimedia\.org|www\.inaturalist\.org|doi\.org)/[^|\]\s]+))?\]\]"
 )
 
-# 사진 줄 밑에 폭 넓게 놓는 도식: [[도식:파일명|이름]]
+# 사진 줄 밑에 놓는 도식: [[도식:파일명|이름]] 또는 [[도식:파일명|이름|너비]]
+# 너비는 도식 속 글자가 선지 글씨(약 17px)보다 커 보이지 않게 정한다. 안 적으면 DIAGRAM_WIDTH
 NOTE_DIAGRAM_RE = re.compile(
-    r"\s*\[\[도식:([A-Za-z0-9_-]+\.(?:jpg|png))\|([^|\]]+)\]\]"
+    r"\s*\[\[도식:([A-Za-z0-9_-]+\.(?:jpg|png))\|([^|\]]+)(?:\|(\d{3}))?\]\]"
 )
+
+
+DIAGRAM_WIDTH = 420
 
 
 def _note_photos(value):
@@ -267,13 +271,15 @@ def _note_photos(value):
         for name, title, credit, url in found
     )
     items += "".join(
-        '<span style="display:block;margin:4px 0 6px;font-size:0.82rem;line-height:1.4;">'
+        '<span class="note-diagram" style="display:flex;flex-wrap:wrap;align-items:flex-start;'
+        'gap:4px 10px;margin:4px 0 6px;font-size:0.82rem;line-height:1.4;">'
         '<img loading="lazy" src="%squestions/choice_notes/%s" alt="" '
         'onclick="(window.openLightbox||window.openModal||window.open)(this.src)" '
-        'style="display:block;width:100%%;max-width:640px;height:auto;'
-        'border:1px solid #e3e3e3;border-radius:6px;cursor:zoom-in;">%s</span>'
-        % (settings.MEDIA_URL, name, escape(title))
-        for name, title in diagrams
+        'style="display:block;width:%spx;max-width:100%%;height:auto;box-sizing:border-box;'
+        'border:1px solid #e3e3e3;border-radius:6px;cursor:zoom-in;">'
+        '<span class="note-cap" style="flex:1 1 90px;min-width:0;">%s</span></span>'
+        % (settings.MEDIA_URL, name, width or DIAGRAM_WIDTH, escape(title))
+        for name, title, width in diagrams
     )
     # 선지를 누르면 답이 골라지는 화면이 있어, 사진을 누른 것은 위로 넘기지 않는다
     html = (
