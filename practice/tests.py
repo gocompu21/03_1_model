@@ -391,6 +391,14 @@ class OtherSubjectBadgeTests(TestCase):
             self.assertEqual(html.count('class="other-subject"'), 1)
             self.assertLess(html.index('문제 30'), html.index('수목관리학에서 출제'))
             self.assertLess(html.index('수목관리학에서 출제'), html.index('문제 121'))
+        # 본문에서 들어온 기출풀이는 위쪽 단추가 본문으로, 그냥 들어오면 문제집 목록으로 간다
+        detail, solve = (reverse('practice:chapter_detail', args=[chapter.id]),
+                         reverse('study:topic_solve', args=[topic.id]))
+        self.assertContains(self.client.get(detail), f'href="{solve}?from=chapter"')
+        self.assertContains(self.client.get(detail), 'id="exam-sets"')
+        self.assertContains(self.client.get(f'{solve}?from=chapter'), f'href="{detail}#exam-sets"')
+        self.assertNotContains(self.client.get(solve), f'{detail}#exam-sets')
+        self.assertContains(self.client.get(solve), '목록으로')
         ChapterContent.objects.create(chapter=chapter, author=user, content='본문')
         # 목차 목록에는 문제마다 회차만 나온다
         html = self.client.get(reverse('practice:chapter_list', args=[book.id])).content.decode()

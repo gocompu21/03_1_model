@@ -28,7 +28,7 @@
 </style>
 <div class="next-steps">
     {% for row in exam_sets %}
-    <a href="{% url 'study:topic_solve' row.set.id %}" class="next-main">{{ chapter.title }} 기출문제 풀기{% if exam_sets|length > 1 %} — {{ row.set.title }}{% endif %} →</a>
+    <a href="{% url 'study:topic_solve' row.set.id %}?from=chapter" class="next-main">{{ chapter.title }} 기출문제 풀기{% if exam_sets|length > 1 %} — {{ row.set.title }}{% endif %} →</a>
     {% endfor %}
     {% if not exam_sets %}
         {% if next_chapter %}

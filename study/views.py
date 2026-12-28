@@ -724,6 +724,8 @@ def topic_solve(request, set_id):
         'questions': questions,
         'title_terms': _title_terms(topic_set),
         'next_chapter': next_chapter(topic_set.chapter) if topic_set.chapter else None,
+        # 본문에서 들어왔으면 위쪽 단추가 문제집 목록이 아니라 보던 본문으로 돌아간다
+        'back_chapter': topic_set.chapter if request.GET.get('from') == 'chapter' else None,
     })
 
 

@@ -1520,12 +1520,12 @@
 
         {# 기출문제풀이 — 이 목차에 이어 붙인 주제별 문제집 #}
         {% if exam_sets %}
-        <div class="questions-card">
+        <div class="questions-card" id="exam-sets">
             {% for row in exam_sets %}
             <div class="exam-set-row">
                 <div class="questions-header">
                     <h2 class="questions-title">🗂️ 기출문제풀이{% if exam_sets|length > 1 %} — {{ row.set.title }}{% endif %}</h2>
-                    <a href="{% url 'study:topic_solve' row.set.id %}" class="sector-solve-btn">
+                    <a href="{% url 'study:topic_solve' row.set.id %}?from=chapter" class="sector-solve-btn">
                         📝 문제 풀기
                     </a>
                 </div>
