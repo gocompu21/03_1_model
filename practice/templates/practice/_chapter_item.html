@@ -22,11 +22,11 @@
             {% if chapter|has_content %}
                 <span style="margin-left: 2px; font-size: 0.8em; position: relative; top: -2px;" title="학습 컨텐츠 있음">📝</span>
             {% endif %}
-            {# 기출 — 회차-문제번호 배지 #}
+            {# 기출 — 문제마다 회차 배지 하나 #}
             {% with st=exam_stars|get_item:chapter.id %}
                 {% if st %}
                 <span class="exam-freq" title="기출 {{ st.n }}문항">
-                    {% for ref in st.refs %}<span class="round-badge" data-round="{{ ref.round }}">{{ ref.label }}</span>{% endfor %}
+                    {% for r in st.rounds %}<span class="round-badge" data-round="{{ r }}">{{ r }}</span>{% endfor %}
                 </span>
                 {% endif %}
             {% endwith %}

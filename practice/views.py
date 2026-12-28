@@ -53,8 +53,8 @@ def _exam_star_map(book):
         items = sorted(pairs)
         out[cid] = {
             'n': len(items),
-            # 회차-문제번호 (5-25 꼴)
-            'refs': [{'round': r, 'label': '%d-%d' % (r, q)} for r, q in items],
+            # 문제마다 회차만 하나씩 (5, 7, 8, 8 꼴). 문제 번호는 목차 안에서 보인다
+            'rounds': [r for r, _ in items],
         }
     return out
 

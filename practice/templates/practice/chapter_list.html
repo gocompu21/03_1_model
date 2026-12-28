@@ -420,18 +420,19 @@
         vertical-align: middle;
     }
 
-    /* 배지는 모두 같은 크기로 (5-25, 12-7 처럼 자릿수가 달라도).
+    /* 배지는 모두 같은 크기로 (5, 12 처럼 자릿수가 달라도).
        모서리를 살짝만 둥글려 알약 모양보다 좌우 자리를 덜 쓴다 */
     .exam-freq .round-badge {
         display: inline-block;
-        width: 30px;
+        width: 20px;
         box-sizing: border-box;
         text-align: center;
         color: white;
         padding: 0 1px;
         border-radius: 3px;
-        font-size: 0.58rem;
-        line-height: 14px;
+        font-size: 12px;
+        font-weight: 700;
+        line-height: 17px;
         white-space: nowrap;
         background: #757575;
     }
@@ -465,10 +466,9 @@
             gap: 2px;
         }
         .exam-freq .round-badge {
-            width: 27px;
-            font-size: 0.52rem;
-            line-height: 13px;
-            border-radius: 3px;
+            width: 18px;
+            font-size: 11px;
+            line-height: 16px;
         }
     }
 
