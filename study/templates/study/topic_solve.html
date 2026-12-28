@@ -873,9 +873,9 @@
 
     {{ title_terms|json_script:"title-terms-data" }}
 
-    {% include "includes/exam_points.html" %}
-
     <div class="content-area" id="question-list">
+        {# 문제 상자와 양끝이 맞도록 목록 안에 둔다 #}
+        {% include "includes/exam_points.html" %}
         {% for q in questions %}
         <div class="question-card" data-subject="{{ q.subject.name }}">
             <div class="q-header" style="display: block; border-bottom: none; margin-bottom: 5px;">
