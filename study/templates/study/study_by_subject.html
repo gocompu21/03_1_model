@@ -693,15 +693,7 @@
                 </button>
 
                 <!-- TTS Speed Selector -->
-                <select class="tts-speed-selector" onchange="setTTSSpeed(this.value)"
-                    style="padding: 4px 8px; border: 1px solid #ddd; border-radius: 4px; font-size: 0.85em; color: #555; cursor: pointer; background: #f9f9f9;">
-                    <option value="0.8">0.8x</option>
-                    <option value="0.9">0.9x</option>
-                    <option value="1" selected>1.0x</option>
-                    <option value="1.2">1.2x</option>
-                    <option value="1.5">1.5x</option>
-                    <option value="2">2.0x</option>
-                </select>
+                {% include "includes/tts_speed.html" with speeds="1 1.2 1.5 2 0.8 0.9" %}
 
                 <!-- View Explanation Button -->
                 <button type="button" class="toggle-btn" onclick="toggleExplanation('exp-{{ q.id }}')">
@@ -1149,7 +1141,8 @@
         }
         // Sync all speed selectors
         document.querySelectorAll('.tts-speed-selector').forEach(sel => {
-            sel.value = speed;
+            sel.dataset.now = speed;
+            sel.textContent = Number(speed).toFixed(1) + '배';
         });
     }
 
