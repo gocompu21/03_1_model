@@ -331,13 +331,13 @@
         display: none;
         margin: 12px 0 4px;
         padding: 14px 16px;
-        background: #f6faf7;
-        border: 1px solid #d8e8de;
-        border-left: 3px solid #2d6a4f;
+        background: #fff;
+        border: 1px solid #8fbfa4;
+        border-left: 4px solid #2d6a4f;
         border-radius: 0 8px 8px 0;
-        font-size: 0.93rem;
-        line-height: 1.55;
-        color: #333;
+        font-size: 1rem;
+        line-height: 1.65;
+        color: #1a1a1a;
     }
     .term-panel.open { display: block; }
     /* 선지 칸 안으로 들어가므로 줄 전체를 차지해야 아래로 내려간다.
@@ -1601,11 +1601,11 @@
                 if (panel.dataset.termId != termId) return;  // 그새 다른 용어를 눌렀으면 무시
                 panel.innerHTML = `
                     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-                        <strong style="font-size:0.9rem; color:#3c4a42;">${data.word}</strong>
+                        <strong style="font-size:1.05rem; color:#1b4332;">${data.word}</strong>
                         <span onclick="const p=this.closest('.term-inline-detail'); p.style.display='none'; p.dataset.termId='';"
                               style="cursor:pointer; color:#aaa; padding:0 4px;">✕</span>
                     </div>
-                    <div class="markdown-content" style="font-size:0.88rem; line-height:1.55; color:#444;">${data.html}</div>`;
+                    <div class="markdown-content" style="font-size:1rem; line-height:1.65; color:#1a1a1a;">${data.html}</div>`;
                 markLabels(panel);
                 if (window.MathJax && MathJax.typesetPromise) MathJax.typesetPromise([panel]);
             })
@@ -1659,7 +1659,7 @@
                     });
                     html += '</div>';
                     // 용어 클릭 시 새 창 대신 이 자리에 펼쳐지는 상세 패널
-                    html += '<div class="term-inline-detail" data-term-id="" style="display: none; margin-top: 8px; padding: 10px 14px; background: #fafbfa; border: 1px solid #e2e5e2; border-left: 3px solid #b8c4bc; border-radius: 4px;"></div>';
+                    html += '<div class="term-inline-detail" data-term-id="" style="display: none; margin-top: 8px; padding: 10px 14px; background: #fff; border: 1px solid #8fbfa4; border-left: 4px solid #2d6a4f; border-radius: 0 8px 8px 0;"></div>';
                     html += '</div>';
                     termsContainer.innerHTML = html;
                     // 미리 받아 둔 것이면 아직 내놓지 않는다
