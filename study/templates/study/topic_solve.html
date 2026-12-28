@@ -1060,7 +1060,7 @@
 
         {# 목차에 이어 붙인 문제집이면 다음 목차로 이어 준다. 본문에서 왔으면 위에 '본문으로'가 있어 '내용 다시 보기'는 뺀다 #}
         {% if topic_set.chapter %}
-        <div class="question-card">
+        <div style="padding:16px 0 24px;">
             {% include 'practice/_next_steps.html' with chapter=topic_set.chapter next_chapter=next_chapter hide_review=back_chapter only %}
         </div>
         {% endif %}
