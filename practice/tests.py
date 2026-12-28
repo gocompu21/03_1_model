@@ -220,3 +220,49 @@ class SafeHtmlTests(SimpleTestCase):
                       '<a href="/media/chat/a.jpg" target="_blank" rel="noopener">'
                       '<img src="/media/chat/a.jpg" alt="질문 사진" style="max-width: 100%; '
                       'max-height: 420px; border-radius: 8px; margin: 0 8px 8px 0"></a></div>', out)
+
+
+class VideoTourTests(TestCase):
+    """수목해충학 7장 화면의 '전체 영상보기'"""
+
+    VIDEO = ('<div class="intro-video"><button onclick="https://www.youtube.com/embed/%s'
+             '?start=5&amp;end=20&amp;rel=0"></button><div style="font-size:13px; color:#555;">'
+             '소개 영상 15초 · 성충 · 출처: <a href="#">채널</a></div></div>')
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user('member', password='x')
+        book = Book.objects.create(name='수목해충학', subject='수목해충학')
+        cls.top = Chapter.objects.create(book=book, code='7', title='가해형태에 따른 해충')
+        mid = {c: Chapter.objects.create(book=book, parent=cls.top, code=c, title=c)
+               for c in ('7.1', '7.2')}
+        for code, title, video in (('7.1.10', '열째', 'aaaaaaaaa10'), ('7.2.1', '다음 절', 'aaaaaaaa201'),
+                                   ('7.1.2', '둘째', 'aaaaaaaaa02'), ('7.1.3', '영상 없음', ''),
+                                   # 본문에는 없고 암기 자료에만 영상이 있는 해충
+                                   ('7.2.18', '돈나무이', '')):
+            c = Chapter.objects.create(book=book, parent=mid[code[:3]], code=code, title=title)
+            ChapterContent.objects.create(chapter=c, author=cls.user,
+                                          content=cls.VIDEO % video if video else '본문')
+        cls.leaf = c
+        other = Book.objects.create(name='수목병리학', subject='수목병리학')
+        cls.other = Chapter.objects.create(book=other, code='7', title='다른 과목 7장')
+
+    def get(self, chapter):
+        self.client.force_login(self.user)
+        return self.client.get(reverse('practice:chapter_detail', args=[chapter.id]))
+
+    def test_order_and_missing(self):
+        r = self.get(self.top)
+        tour = r.context['video_tour']
+        self.assertEqual([i['code'] for i in tour['items']], ['7.1.2', '7.1.10', '7.2.1', '7.2.18'])
+        self.assertEqual([g['code'] for g in tour['groups']], ['7.1', '7.2'])
+        self.assertEqual([m['code'] for m in tour['missing']], ['7.1.3'])
+        first = tour['items'][0]
+        self.assertEqual((first['v'], first['s'], first['e'], first['src']), ('aaaaaaaaa02', 5, 20, '채널'))
+        self.assertContains(r, 'id="vtOpen"')
+
+    def test_other_chapters_unchanged(self):
+        for chapter in (self.top.children.first(), self.leaf, self.other):
+            r = self.get(chapter)
+            self.assertIsNone(r.context['video_tour'])
+            self.assertNotContains(r, 'vtOpen')

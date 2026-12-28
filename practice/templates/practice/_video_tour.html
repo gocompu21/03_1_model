@@ -1,0 +1,403 @@
+{# 전체 영상보기: 하위 목차의 소개 영상을 절 번호 순서로 이어서 보는 창 (chapter_detail.html 에서만 쓴다) #}
+<style>
+    .vt-open {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        width: 100%;
+        margin: 0 0 22px;
+        padding: 14px 20px;
+        border: 0;
+        border-radius: 12px;
+        background: linear-gradient(135deg, #2d6a4f, #40916c);
+        color: #fff;
+        font-family: inherit;
+        text-align: left;
+        cursor: pointer;
+        box-shadow: 0 3px 10px rgba(45, 106, 79, 0.3);
+    }
+    .vt-open:hover { background: linear-gradient(135deg, #1b4332, #2d6a4f); }
+    .vt-open-icon {
+        flex: none;
+        width: 44px; height: 44px;
+        border-radius: 50%;
+        background: #fff;
+        color: #2d6a4f;
+        font-size: 1.1rem;
+        line-height: 44px;
+        text-align: center;
+        text-indent: 3px;
+    }
+    .vt-open b { display: block; font-size: 1.2rem; line-height: 1.4; }
+    .vt-open small { display: block; font-size: 0.88rem; line-height: 1.45; color: #d8f3dc; }
+
+    .vt-dialog {
+        width: min(1180px, calc(100vw - 32px));
+        height: min(780px, calc(100vh - 32px));
+        height: min(780px, calc(100dvh - 32px));
+        max-width: none;
+        max-height: none;
+        margin: auto;
+        padding: 0;
+        border: 0;
+        border-radius: 14px;
+        background: #fff;
+        color: #333;
+        overflow: hidden;
+    }
+    .vt-dialog[open] { display: flex; flex-direction: column; }
+    .vt-dialog::backdrop { background: rgba(0, 0, 0, 0.75); }
+    .vt-dialog button { font-family: inherit; cursor: pointer; }
+    .vt-dialog button:focus-visible, .vt-dialog a:focus-visible, .vt-open:focus-visible {
+        outline: 3px solid #ffb300; outline-offset: -3px;
+    }
+
+    .vt-head {
+        flex: none;
+        display: flex; align-items: center; gap: 12px;
+        padding: 6px 6px 6px 18px;
+        background: #1a4a2e; color: #fff;
+    }
+    .vt-head h2 { margin: 0; font-size: 1.05rem; color: #fff; }
+    .vt-count { margin-left: auto; font-size: 0.95rem; color: #b7e4c7; white-space: nowrap; }
+    .vt-close {
+        width: 44px; height: 44px; border: 0; background: transparent;
+        color: #fff; font-size: 1.7rem; line-height: 1;
+    }
+
+    .vt-body { flex: 1; min-height: 0; display: flex; }
+    .vt-main { flex: 1; min-width: 0; overflow-y: auto; display: flex; flex-direction: column; }
+    .vt-screen {
+        flex: none;
+        width: 100%;
+        aspect-ratio: 16 / 9;
+        max-height: calc(100vh - 270px);
+        background: #000;
+    }
+    .vt-screen iframe { display: block; width: 100%; height: 100%; border: 0; }
+    .vt-info { padding: 14px 18px 6px; }
+    .vt-name {
+        display: inline-block;
+        color: #1a4a2e; font-size: 1.3rem; font-weight: 700; line-height: 1.4;
+        text-decoration: none;
+    }
+    .vt-name:hover { text-decoration: underline; }
+    .vt-name span { color: #40916c; margin-right: 6px; }
+    .vt-name i { font-style: normal; font-size: 0.8rem; font-weight: 400; color: #666; margin-left: 6px; }
+    .vt-label { margin: 3px 0 0; font-size: 0.95rem; line-height: 1.5; }
+    .vt-src { margin: 2px 0 0; font-size: 0.85rem; color: #666; }
+    .vt-src a { color: #2d6a4f; }
+    .vt-msg { margin: 6px 0 0; font-size: 0.92rem; font-weight: 600; color: #b45309; }
+    .vt-msg:empty { display: none; }
+    .vt-ctrl { display: flex; gap: 10px; padding: 8px 18px 16px; }
+    .vt-ctrl button {
+        flex: 1; min-height: 46px; border-radius: 10px;
+        font-size: 1rem; font-weight: 600;
+        border: 1px solid #2d6a4f; background: #fff; color: #2d6a4f;
+    }
+    .vt-ctrl .vt-next { background: #2d6a4f; color: #fff; }
+    .vt-ctrl button:disabled { opacity: 0.4; cursor: default; }
+
+    .vt-side {
+        flex: none; width: 330px; min-height: 0;
+        display: flex; flex-direction: column;
+        border-left: 1px solid #d8e8de;
+    }
+    .vt-tabs { flex: none; display: flex; gap: 6px; padding: 8px 10px; background: #f0f7f4; }
+    .vt-tabs button {
+        flex: 1; min-height: 38px; padding: 0; border-radius: 8px;
+        border: 1px solid #b7d5c5; background: #fff; color: #2d6a4f;
+        font-size: 0.95rem; font-weight: 600;
+    }
+    .vt-tabs button.on { background: #2d6a4f; border-color: #2d6a4f; color: #fff; }
+    .vt-list { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+    .vt-list h3 {
+        position: sticky; top: 0; z-index: 1;
+        margin: 0; padding: 8px 14px;
+        background: #eaf5ee; color: #1b4332;
+        font-size: 0.88rem; line-height: 1.4;
+    }
+    .vt-item {
+        display: flex; gap: 8px; width: 100%;
+        padding: 10px 14px;
+        border: 0; border-bottom: 1px solid #edf3ef; background: #fff; color: #333;
+        font-size: 0.97rem; line-height: 1.4; text-align: left;
+    }
+    .vt-item span { flex: none; width: 3.4em; color: #40916c; font-weight: 600; }
+    .vt-item:hover { background: #f0f7f4; }
+    .vt-item.on { background: #2d6a4f; color: #fff; font-weight: 700; }
+    .vt-item.on span { color: #b7e4c7; }
+    .vt-none { margin: 0; padding: 12px 14px 18px; font-size: 0.82rem; line-height: 1.6; color: #666; }
+    .vt-none a { color: #2d6a4f; }
+
+    /* 세로로 든 휴대전화: 영상은 위에 두고 목록만 넘긴다 */
+    @media (max-width: 760px) and (orientation: portrait) {
+        .vt-dialog { width: 100vw; height: 100vh; height: 100dvh; border-radius: 0; }
+        .vt-body { flex-direction: column; }
+        .vt-main { flex: none; max-height: 72%; }
+        .vt-side { flex: 1; width: auto; border-left: 0; border-top: 1px solid #d8e8de; }
+        .vt-info { padding: 10px 14px 4px; }
+        .vt-name { font-size: 1.15rem; }
+        .vt-ctrl { padding: 6px 14px 10px; }
+    }
+    /* 가로로 눕힌 휴대전화 */
+    @media (max-height: 500px) and (orientation: landscape) {
+        .vt-dialog { width: 100vw; height: 100vh; height: 100dvh; border-radius: 0; }
+        .vt-screen { max-height: calc(100vh - 56px); }
+        .vt-side { width: 230px; }
+    }
+    @media print { .vt-open { display: none; } }
+</style>
+
+<button type="button" class="vt-open" id="vtOpen">
+    <span class="vt-open-icon" aria-hidden="true">▶</span>
+    <span>
+        <b>전체 영상보기</b>
+        <small id="vtOpenNote">{{ video_tour.range }} 소개 영상 {{ video_tour.items|length }}편을 이어 봅니다</small>
+    </span>
+</button>
+
+<dialog class="vt-dialog" id="vtDialog" aria-labelledby="vtTitle">
+    <div class="vt-head">
+        <h2 id="vtTitle">전체 영상보기</h2>
+        <span class="vt-count" id="vtCount"></span>
+        <button type="button" class="vt-close" id="vtClose" aria-label="닫기">&times;</button>
+    </div>
+    <div class="vt-body">
+        <div class="vt-main">
+            <div class="vt-screen"><div id="vtPlayer"></div></div>
+            <div class="vt-info">
+                <a class="vt-name" id="vtName" title="이 목차로 가기"></a>
+                <p class="vt-label" id="vtLabel"></p>
+                <p class="vt-src">출처: <a id="vtSrc" target="_blank" rel="noopener"></a></p>
+                <p class="vt-msg" id="vtMsg" role="status"></p>
+            </div>
+            <div class="vt-ctrl">
+                <button type="button" id="vtPrev">◀ 이전</button>
+                <button type="button" class="vt-next" id="vtNext">다음 ▶</button>
+            </div>
+        </div>
+        <div class="vt-side">
+            <div class="vt-tabs" id="vtTabs"></div>
+            <div class="vt-list" id="vtList">
+                {% for g in video_tour.groups %}
+                <section>
+                <h3 data-group="{{ g.code }}">{{ g.code }} {{ g.title }}</h3>
+                {% for it in g.items %}<button type="button" class="vt-item" data-id="{{ it.id }}"><span>{{ it.code }}</span>{{ it.title }}</button>
+                {% endfor %}
+                </section>
+                {% endfor %}
+                {% if video_tour.missing %}
+                <p class="vt-none">소개 영상이 없어 건너뛰는 {{ video_tour.missing|length }}종:
+                    {% for m in video_tour.missing %}<a href="{{ m.url }}">{{ m.code }} {{ m.title }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</dialog>
+
+{{ video_tour.items|json_script:"vtData" }}
+<script>
+(function () {
+    const items = JSON.parse(document.getElementById('vtData').textContent);
+    const $ = id => document.getElementById(id);
+    const dialog = $('vtDialog'), list = $('vtList'), msg = $('vtMsg');
+    const buttons = [...list.querySelectorAll('.vt-item')];
+    const heads = [...list.querySelectorAll('h3')];
+    const KEY = 'videoTour{{ chapter.id }}';
+    const firstNote = $('vtOpenNote').textContent;
+    const MAX_ERRORS = 5;     // 잇달아 이만큼 안 나오면 영상이 아니라 연결 문제로 본다
+
+    let cur = 0;
+    let player = null, ready = false, apiAsked = false;
+    let loadedAt = 0;         // 지금 영상을 부른 때
+    let armed = false;        // 지금 영상이 실제로 돌기 시작했는가 (그 뒤의 끝만 끝으로 친다)
+    let errors = 0, errorTimer, ticker;
+
+    /* ---- 보던 자리 (저장이 막힌 브라우저에서는 이 화면 안에서만 기억한다) ---- */
+    function recall() {
+        try {
+            const i = items.findIndex(x => String(x.id) === localStorage.getItem(KEY));
+            if (i >= 0) cur = i;
+        } catch (e) {}
+        note();
+    }
+    function remember(i) {
+        try { localStorage.setItem(KEY, items[i].id); } catch (e) {}
+    }
+    function note() {
+        $('vtOpenNote').textContent = cur > 0
+            ? `이어 보기: ${items[cur].code} ${items[cur].title} (${cur + 1} / ${items.length})`
+            : firstNote;
+    }
+
+    /* ---- 화면 ---- */
+    function show() {
+        const it = items[cur];
+        $('vtCount').textContent = `${cur + 1} / ${items.length}`;
+        const code = document.createElement('span'), go = document.createElement('i');
+        code.textContent = it.code;
+        go.textContent = '목차 보기 ›';
+        $('vtName').replaceChildren(code, it.title, go);
+        $('vtName').href = it.url;
+        $('vtLabel').textContent = it.label.replace(/^소개 영상\s*/, '');
+        $('vtSrc').textContent = it.src;
+        $('vtSrc').href = `https://www.youtube.com/watch?v=${it.v}&t=${it.s}s`;
+        $('vtPrev').disabled = cur === 0;
+        $('vtNext').disabled = cur === items.length - 1;
+        buttons.forEach((b, i) => {
+            b.classList.toggle('on', i === cur);
+            if (i === cur) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+        });
+        // 목록 안에서만 움직인다 (scrollIntoView 는 바깥 화면까지 민다)
+        const b = buttons[cur];
+        list.scrollTop = b.offsetTop - (list.clientHeight - b.offsetHeight) / 2;
+        markTab();
+    }
+
+    /* ---- 재생 ---- */
+    function play(i) {
+        clearTimeout(errorTimer);
+        cur = i;
+        armed = false;
+        msg.textContent = '';
+        remember(cur);
+        show();
+        if (!ready) { loadApi(); return; }
+        const it = items[cur];
+        loadedAt = Date.now();
+        const opt = { videoId: it.v, startSeconds: it.s };
+        if (it.e) opt.endSeconds = it.e;
+        player.loadVideoById(opt);
+    }
+    function pick(i) { errors = 0; play(i); }
+
+    function advance() {
+        if (cur < items.length - 1) { play(cur + 1); return; }
+        armed = false;
+        player.stopVideo();
+        msg.textContent = '마지막 영상까지 모두 보셨습니다. 다시 열면 처음부터 봅니다.';
+        remember(0);
+    }
+
+    // 끝났는지는 여기서만 판단한다. ENDED 는 두 번 오기도 하고 앞 영상의 것이 늦게 오기도 해서,
+    // 지금 영상이 제 구간에서 돌기 시작한 것(armed)을 본 뒤의 끝만 받아 한 번에 한 칸만 넘어간다.
+    function tick() {
+        if (!ready || !dialog.open || Date.now() - loadedAt < 700) return;
+        const it = items[cur];
+        if (it.nocc) player.getIframe().contentWindow.postMessage(JSON.stringify(
+            { event: 'command', func: 'unloadModule', args: ['captions'] }), 'https://www.youtube.com');
+        const data = player.getVideoData && player.getVideoData();
+        if (data && data.video_id && data.video_id !== it.v) return;
+        const state = player.getPlayerState(), t = player.getCurrentTime();
+        if (!armed) {
+            if (state === 1 && t >= it.s - 3 && (!it.e || t < it.e)) {
+                armed = true;
+                errors = 0;
+                msg.textContent = '';
+            }
+            return;
+        }
+        // 재생 막대를 직접 옮기면 유튜브가 끝 시각을 잊으므로 시각으로도 본다
+        if (state === 0 || (state === 1 && it.e && t >= it.e + 0.7)) {
+            armed = false;
+            advance();
+        }
+    }
+
+    function failed() {
+        if (!dialog.open) return;
+        clearTimeout(errorTimer);
+        armed = false;
+        errors += 1;
+        const name = `${items[cur].code} ${items[cur].title}`;
+        if (errors >= MAX_ERRORS) {
+            msg.textContent = '영상이 잇달아 나오지 않아 멈췄습니다. 인터넷 연결을 확인한 뒤 목록에서 다시 골라 주세요.';
+        } else if (cur === items.length - 1) {
+            msg.textContent = `${name} 영상은 지금 재생할 수 없습니다. 마지막 영상입니다.`;
+        } else {
+            msg.textContent = `${name} 영상은 지금 재생할 수 없어 다음 영상으로 넘어갑니다.`;
+            errorTimer = setTimeout(() => play(cur + 1), 2500);
+        }
+    }
+
+    function loadApi() {
+        if (apiAsked) return;
+        apiAsked = true;
+        msg.textContent = '재생기를 불러오는 중입니다…';
+        window.onYouTubeIframeAPIReady = makePlayer;
+        const s = document.createElement('script');
+        s.src = 'https://www.youtube.com/iframe_api';
+        s.onerror = () => {
+            s.remove();
+            apiAsked = false;
+            msg.textContent = '유튜브 재생기를 불러오지 못했습니다. 인터넷 연결을 확인한 뒤 목록에서 다시 골라 주세요.';
+        };
+        document.head.append(s);
+    }
+    function makePlayer() {
+        player = new YT.Player('vtPlayer', {
+            width: '100%', height: '100%',
+            playerVars: { rel: 0, playsinline: 1, autoplay: 1 },
+            events: {
+                onReady() {
+                    ready = true;
+                    if (dialog.open) play(cur);
+                },
+                onStateChange: tick,
+                onError: failed,
+                onAutoplayBlocked() { msg.textContent = '화면의 재생 단추를 한 번 눌러 주세요. 다음부터는 저절로 이어집니다.'; },
+            },
+        });
+    }
+
+    /* ---- 여닫기 ---- */
+    $('vtOpen').addEventListener('click', () => {
+        recall();
+        dialog.showModal();
+        document.documentElement.style.overflow = 'hidden';
+        ticker = setInterval(tick, 250);
+        pick(cur);
+    });
+    // 닫기 단추, ESC, 휴대전화 뒤로 단추 모두 이리로 온다
+    dialog.addEventListener('close', () => {
+        clearInterval(ticker);
+        clearTimeout(errorTimer);
+        armed = false;
+        if (ready) player.stopVideo();
+        document.documentElement.style.overflow = '';
+        recall();
+    });
+    $('vtClose').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close(); });
+    $('vtPrev').addEventListener('click', () => pick(cur - 1));
+    $('vtNext').addEventListener('click', () => pick(cur + 1));
+    buttons.forEach((b, i) => b.addEventListener('click', () => pick(i)));
+
+    /* ---- 7.1 ~ 7.5 바로 가기 ---- */
+    const tabs = heads.map(h => {
+        const t = document.createElement('button');
+        t.type = 'button';
+        t.textContent = h.dataset.group;
+        t.title = h.textContent;
+        // 머리글은 붙박이라 제 자리를 잴 수 없어 바로 다음 칸으로 잰다
+        t.addEventListener('click', () => { list.scrollTop = h.nextElementSibling.offsetTop - h.offsetHeight; });
+        $('vtTabs').append(t);
+        return t;
+    });
+    function markTab() {
+        const top = list.scrollTop, b = buttons[cur];
+        // 지금 영상이 목록에 보이면 그 묶음, 아니면 맨 위에 보이는 묶음
+        const seen = b.offsetTop >= top && b.offsetTop < top + list.clientHeight;
+        let on = 0;
+        heads.forEach((h, i) => {
+            const first = h.nextElementSibling.offsetTop;
+            if (seen ? first <= b.offsetTop : first - h.offsetHeight <= top + 2) on = i;
+        });
+        tabs.forEach((t, i) => t.classList.toggle('on', i === on));
+    }
+    list.addEventListener('scroll', markTab, { passive: true });
+
+    recall();
+})();
+</script>

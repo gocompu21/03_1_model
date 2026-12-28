@@ -7,6 +7,8 @@ from django.http import JsonResponse
 from django.views.decorators.http import require_POST
 from django.contrib import messages
 from django.db.models import Q
+from django.db.models.functions import Substr
+from django.urls import reverse
 from django.utils import timezone
 import openpyxl
 from .models import Book, Chapter, PracticeQuestion, PracticeAttempt, ChapterContent, ChapterPost
@@ -461,6 +463,53 @@ def _textbook_store(chapter):
     return TEXTBOOK_STORES.get(str(chapter.book.subject), '')
 
 
+def _code_key(code):
+    """'7.1.10' 이 '7.1.2' 뒤에 오도록 숫자로 견준다."""
+    return tuple(int(p) if p.isdigit() else 999 for p in code.split('.'))
+
+
+def _video_tour(chapter):
+    """'전체 영상보기'에 쓸 소개 영상 목록. 수목해충학 7장 화면에만 있다(다른 목차는 None).
+
+    소개 영상은 7.1~7.5 아래 목차의 본문 맨 앞에 들어 있고,
+    본문에 없는 몇 종은 해충 암기 자료(memorize_extra.json)에 있다.
+    """
+    if chapter.code != '7' or chapter.book.subject != '수목해충학':
+        return None
+    from pestid.views import CHAPTER_ALIAS, FIRST_ROUND_CODE, _extra, _intro_video
+
+    extra = _extra()
+    # 본문 전체는 무거우므로 영상이 있는 앞부분만 읽는다
+    rows = sorted(
+        Chapter.objects.filter(book_id=chapter.book_id, code__regex=FIRST_ROUND_CODE)
+        .values_list('id', 'code', 'title', Substr('content__content', 1, 9000)),
+        key=lambda r: _code_key(r[1]))
+    names = dict(Chapter.objects.filter(parent=chapter).values_list('code', 'title'))
+
+    items, missing, groups = [], [], {}
+    for pk, code, title, head in rows:
+        title = title.strip()
+        item = {'id': pk, 'code': code, 'title': title,
+                'url': reverse('practice:chapter_detail', args=[pk])}
+        video = (_intro_video(head)
+                 or extra.get(CHAPTER_ALIAS.get(title, title), {}).get('video'))
+        if not video:
+            missing.append(item)
+            continue
+        item.update(video)
+        items.append(item)
+        groups.setdefault(code.rpartition('.')[0], []).append(item)
+    if not items:
+        return None
+    groups = [{'code': c, 'title': names.get(c, ''), 'items': g} for c, g in groups.items()]
+    return {
+        'items': items,
+        'missing': missing,
+        'groups': groups,
+        'range': '%s ~ %s' % (groups[0]['code'], groups[-1]['code']),
+    }
+
+
 @login_required
 def chapter_detail(request, chapter_id):
     """목차 컨텐츠 상세 보기"""
@@ -521,6 +570,7 @@ def chapter_detail(request, chapter_id):
         'linked_posts': linked_posts,
         'exam_sets': exam_sets,
         'ask_store': _textbook_store(chapter),
+        'video_tour': _video_tour(chapter),
     })
 
 
