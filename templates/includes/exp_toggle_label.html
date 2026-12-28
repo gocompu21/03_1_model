@@ -1,0 +1,27 @@
+{# 해설이 펼쳐지면 '해설 보기' 단추를 '해설 닫기'(돋보기 −)로, 접히면 되돌린다. 펼치는 길(단추·선지 고르기·전체 펼치기)이 여럿이라 실제로 보이는지를 보고 맞춘다 #}
+<script>
+    (function () {
+        function sync() {
+            document.querySelectorAll('button[onclick^="toggleExplanation("]').forEach(function (btn) {
+                var m = /toggleExplanation\('([^']+)'\)/.exec(btn.getAttribute('onclick'));
+                var box = m && document.getElementById(m[1]);
+                var walk = document.createTreeWalker(btn, NodeFilter.SHOW_TEXT), t;
+                while (box && (t = walk.nextNode())) {
+                    if (!/해설 (보기|닫기)/.test(t.nodeValue)) continue;
+                    var open = getComputedStyle(box).display !== 'none';
+                    var label = open ? '해설 닫기' : '해설 보기';
+                    if (t.nodeValue.indexOf(label) < 0) t.nodeValue = t.nodeValue.replace(/해설 (보기|닫기)/, label);
+                    btn.title = label;
+                    btn.setAttribute('aria-expanded', open);
+                    // 돋보기 안 세로줄을 감추면 + 가 − 가 된다
+                    var bar = btn.querySelector('svg line[x1="11"][x2="11"]');
+                    if (bar) bar.style.display = open ? 'none' : '';
+                    break;
+                }
+            });
+        }
+        sync();
+        document.addEventListener('DOMContentLoaded', sync);
+        document.addEventListener('click', function () { setTimeout(sync, 0); }, true);
+    })();
+</script>
