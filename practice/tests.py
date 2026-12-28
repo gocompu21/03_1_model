@@ -267,6 +267,12 @@ class VideoTourTests(TestCase):
                                          'id="vtOpen"', 'id="chapter-%d"' % self.top.children.first().id)]
         self.assertEqual(spots, sorted(spots))
 
+    def test_youtube_gets_site_name(self):
+        """유튜브에 사이트 이름을 알린다(아이패드 오류 153). 다른 화면은 그대로"""
+        self.assertEqual(self.get('chapter_list', self.book.id)['Referrer-Policy'],
+                         'strict-origin-when-cross-origin')
+        self.assertEqual(self.get('chapter_detail', self.top.id)['Referrer-Policy'], 'same-origin')
+
     def test_not_on_other_pages(self):
         for name, pk in (('chapter_list', self.other.id), ('chapter_detail', self.top.id)):
             r = self.get(name, pk)

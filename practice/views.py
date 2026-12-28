@@ -61,12 +61,16 @@ def chapter_list(request, book_id):
     # 최상위 목차만 가져오기 (하위는 템플릿에서 재귀적으로)
     root_chapters = Chapter.objects.filter(book=book, parent=None).order_by('order', 'code')
 
-    return render(request, 'practice/chapter_list.html', {
+    response = render(request, 'practice/chapter_list.html', {
         'book': book,
         'root_chapters': root_chapters,
         'exam_stars': _exam_star_map(book),
         'video_tour': _video_tour(book),
     })
+    # 사이트 기본값(same-origin)이면 유튜브에 사이트 이름이 가지 않을 수 있다. 아이패드에서
+    # '전체 영상보기'가 오류 153 으로 막힌 원인으로 본다(추정). 바깥에는 화면 주소 없이 도메인만 알린다
+    response['Referrer-Policy'] = 'strict-origin-when-cross-origin'
+    return response
 
 
 def next_chapter(chapter):
