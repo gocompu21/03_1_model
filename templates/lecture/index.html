@@ -170,7 +170,7 @@
                 </div>
                 <div class="day-meta">
                     {% if day.subject and not current %}
-                    <span class="tag s">{{ day.subject.name }}</span>
+                    <span class="tag s">{{ day.subject }}</span>
                     {% endif %}
                     <span class="day-n">{{ day.count }}편</span>
                     {% if day.done %}
@@ -193,7 +193,7 @@
                         </div>
                         <div class="tags">
                             {% if not current %}
-                            <span class="tag s">{{ lec.subject.name }}</span>
+                            <span class="tag s">{{ lec.subject_name }}</span>
                             {% endif %}
                             {% if lec.duration_display %}
                             <span class="tag"><i class="far fa-clock"></i> {{ lec.duration_display }}</span>

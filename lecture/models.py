@@ -10,11 +10,18 @@ from django.db import models
 from exam.models import Subject
 
 
+# 과목이 아닌 강의(사이트 사용법 등). 과목 표는 기출·모의고사와 함께 쓰므로
+# 거기에 넣지 않고, 과목을 비워 두면 이 이름으로 보여 준다
+SYSTEM_CODE = "system"
+SYSTEM_NAME = "시스템 교육"
+
+
 class Lecture(models.Model):
     """녹화강의 한 편."""
 
     subject = models.ForeignKey(
-        Subject, on_delete=models.CASCADE, related_name="lectures", verbose_name="과목"
+        Subject, on_delete=models.CASCADE, related_name="lectures", verbose_name="과목",
+        null=True, blank=True, help_text="비워 두면 시스템 교육",
     )
     lecture_date = models.DateField(verbose_name="일시")
     period = models.IntegerField(default=1, verbose_name="교시")
@@ -42,7 +49,11 @@ class Lecture(models.Model):
         ordering = ["-lecture_date", "period", "id"]
 
     def __str__(self):
-        return f"[{self.subject.name}] {self.lecture_date} {self.period}교시 {self.title}"
+        return f"[{self.subject_name}] {self.lecture_date} {self.period}교시 {self.title}"
+
+    @property
+    def subject_name(self):
+        return self.subject.name if self.subject else SYSTEM_NAME
 
     @property
     def duration_display(self):

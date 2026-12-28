@@ -108,7 +108,7 @@
         <div class="panel">
             <h2>
                 <i class="fas fa-user-group"></i> {{ focus.title }}
-                <span class="sub">{{ focus.subject.name }} · {{ focus.lecture_date|date:"Y.n.j" }} {{ focus.period }}교시</span>
+                <span class="sub">{{ focus.subject_name }} · {{ focus.lecture_date|date:"Y.n.j" }} {{ focus.period }}교시</span>
             </h2>
             {% if focus_rows %}
             <table>
@@ -162,7 +162,7 @@
                     {% for lec in lectures %}
                     <tr class="{% if not lec.viewer_count %}zero{% endif %}">
                         <td style="white-space:nowrap;">{{ lec.lecture_date|date:"Y.n.j" }}</td>
-                        <td class="hide-sm"><span class="badge s">{{ lec.subject.name }}</span></td>
+                        <td class="hide-sm"><span class="badge s">{{ lec.subject_name }}</span></td>
                         <td class="t">
                             {{ lec.title }}
                             {% if not lec.is_active %}<span class="badge off">비공개</span>{% endif %}

@@ -9,7 +9,7 @@ from django.views.decorators.cache import never_cache
 
 from exam.models import Subject
 
-from .models import Lecture, LectureView
+from .models import SYSTEM_CODE, SYSTEM_NAME, Lecture, LectureView
 
 
 def _is_admin(user):
@@ -23,7 +23,7 @@ def _is_admin(user):
 def index(request):
     """과목을 골라 강의를 본다.
 
-    ?subject=<code> 로 과목을 좁힌다. 없으면 전체를 보여준다.
+    ?subject=<code> 로 과목을 좁힌다(시스템 교육은 system). 없으면 전체를 보여준다.
     """
     subjects = list(
         Subject.objects.annotate(
@@ -39,6 +39,9 @@ def index(request):
         current = next((s for s in subjects if s.code == int(code)), None)
         if current:
             lectures = lectures.filter(subject=current)
+    elif code == SYSTEM_CODE:
+        current = {"code": SYSTEM_CODE, "name": SYSTEM_NAME}
+        lectures = lectures.filter(subject=None)
 
     # 내가 본 강의는 목록에 표시해 준다
     seen = {
@@ -50,7 +53,10 @@ def index(request):
         lec.my_view = seen.get(lec.id)
 
     return render(request, "lecture/index.html", {
-        "subjects": subjects,
+        "subjects": subjects + [{
+            "code": SYSTEM_CODE, "name": SYSTEM_NAME,
+            "lecture_count": Lecture.objects.filter(is_active=True, subject=None).count(),
+        }],
         "days": _group_by_day(lectures),
         "lecture_count": len(lectures),
         "current": current,
@@ -69,7 +75,7 @@ def _group_by_day(lectures):
         if not days or days[-1]["date"] != lec.lecture_date:
             days.append({
                 "date": lec.lecture_date,
-                "subject": lec.subject,
+                "subject": lec.subject_name,
                 "items": [],
                 "seen": 0,
             })
@@ -89,7 +95,7 @@ def _group_by_day(lectures):
         # 비고가 제각각이면 강의 줄마다 보여준다
         day["per_item_note"] = len(notes) > 1
         # 여러 과목이 섞인 날이면 과목을 묶음 제목에 쓰지 않는다
-        if any(i.subject_id != day["subject"].id for i in day["items"]):
+        if any(i.subject_name != day["subject"] for i in day["items"]):
             day["subject"] = None
     return days
 
@@ -156,6 +162,8 @@ def manage(request):
 
     return render(request, "lecture/manage.html", {
         "subjects": Subject.objects.order_by("code"),
+        "system_code": SYSTEM_CODE,
+        "system_name": SYSTEM_NAME,
         "lectures": lectures,
         "editing": _editing(request),
     })
@@ -231,8 +239,10 @@ def _save(request):
     if not (subject_id and date and title and url):
         return "과목·일시·내용·영상 링크는 모두 채워야 합니다."
 
-    subject = Subject.objects.filter(id=subject_id).first()
-    if not subject:
+    subject = None
+    if subject_id != SYSTEM_CODE:
+        subject = Subject.objects.filter(id=_int(subject_id, 0)).first()
+    if not subject and subject_id != SYSTEM_CODE:
         return "과목을 다시 선택해 주세요."
 
     fields = {

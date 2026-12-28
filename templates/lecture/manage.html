@@ -129,6 +129,10 @@
                                 {{ s.name }}
                             </option>
                             {% endfor %}
+                            <option value="{{ system_code }}"
+                                {% if editing and not editing.subject_id %}selected{% endif %}>
+                                {{ system_name }}
+                            </option>
                         </select>
                     </div>
                     <div class="f date">
@@ -208,7 +212,7 @@
                     {% for lec in lectures %}
                     <tr class="{% if not lec.is_active %}off{% endif %}">
                         <td style="white-space:nowrap;">{{ lec.lecture_date|date:"Y.n.j" }}</td>
-                        <td><span class="badge s">{{ lec.subject.name }}</span></td>
+                        <td><span class="badge s">{{ lec.subject_name }}</span></td>
                         <td>{{ lec.period }}교시</td>
                         <td class="t">
                             {{ lec.title }}
