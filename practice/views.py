@@ -510,13 +510,13 @@ def _chapter_exam_sets(chapter):
 
     sets = (TopicQuestionSet.objects
             .filter(chapter=chapter, is_public=True)
-            .prefetch_related('items__question__exam')
+            .prefetch_related('items__question__exam', 'items__question__subject')
             .order_by('order', '-created_at'))
 
     rows = []
     for ts in sets:
         questions = []
-        for item in ts.items.all().order_by('order'):
+        for item in sorted(ts.items.all(), key=lambda i: i.order):
             q = item.question
             exam = getattr(q, 'exam', None)
             if exam is None:
@@ -526,6 +526,7 @@ def _chapter_exam_sets(chapter):
                 'badge': '%s-%s' % (exam.round_number, q.number),
                 'round': exam.round_number,   # 배지 색을 회차별로 주려고
                 'content': q.content,
+                'subject': q.subject,   # 다른 과목 문제면 과목 이름표를 붙이려고
             })
         if not questions:
             continue

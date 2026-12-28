@@ -1532,7 +1532,7 @@
                     {% for q in row.questions %}
                     <li class="question-item">
                         <span class="question-number">{{ forloop.counter }})</span>
-                        <span class="question-preview">{{ q.content|topic_bold }}<span class="exam-ref">({{ q.badge }})</span></span>
+                        <span class="question-preview">{% include "includes/other_subject.html" with subject=q.subject topic_set=row.set %}{{ q.content|topic_bold }}<span class="exam-ref">({{ q.badge }})</span></span>
                     </li>
                     {% endfor %}
                 </ul>

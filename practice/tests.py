@@ -357,3 +357,30 @@ class DictateTokenTests(TestCase):
         html = self.client.get(reverse('practice:chapter_detail', args=[self.chapter.id])).content.decode()
         spots = [html.index(s) for s in ('id="ask-input"', 'id="ask-mic"', 'id="ask-open"')]
         self.assertEqual(spots, sorted(spots))
+
+
+class OtherSubjectBadgeTests(TestCase):
+    """기출문제풀이: 다른 과목 시험에 나온 문제에만 과목 이름표가 붙는다"""
+
+    def test_badge(self):
+        from exam.models import Exam, Question, Subject, TopicQuestionSet, TopicQuestionSetItem
+        user = User.objects.create_user('member', password='x')
+        pest = Subject.objects.create(name='수목해충학', code=2)
+        manage = Subject.objects.create(name='수목관리학', code=5)
+        exam = Exam.objects.create(round_number=11)
+        book = Book.objects.create(name='수목해충학', subject='수목해충학')
+        chapter = Chapter.objects.create(book=book, code='7.2.2', title='버즘나무방패벌레')
+        topic = TopicQuestionSet.objects.create(
+            title='버즘나무방패벌레', subject=pest, chapter=chapter, created_by=user, is_public=True)
+        for order, (subject, number) in enumerate(((pest, 30), (manage, 121)), 1):
+            q = Question.objects.create(
+                exam=exam, subject=subject, number=number, content=f'문제 {number}', answer=[1],
+                choice1='가', choice2='나', choice3='다', choice4='라', choice5='마')
+            TopicQuestionSetItem.objects.create(question_set=topic, question=q, order=order)
+        self.client.force_login(user)
+        for url in (reverse('practice:chapter_detail', args=[chapter.id]),
+                    reverse('study:topic_solve', args=[topic.id])):
+            html = self.client.get(url).content.decode()
+            self.assertEqual(html.count('class="other-subject"'), 1)
+            self.assertLess(html.index('문제 30'), html.index('수목관리학에서 출제'))
+            self.assertLess(html.index('수목관리학에서 출제'), html.index('문제 121'))

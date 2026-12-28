@@ -880,7 +880,7 @@
         <div class="question-card" data-subject="{{ q.subject.name }}">
             <div class="q-header" style="display: block; border-bottom: none; margin-bottom: 5px;">
                 <div class="q-content">
-                    {{ forloop.counter }}. {{ q.content|safe|linebreaksbr }} <span class="q-round-info">({{ q.exam.round_number }}-{{ q.number }})</span>
+                    {{ forloop.counter }}. {% include "includes/other_subject.html" with subject=q.subject %}{{ q.content|safe|linebreaksbr }} <span class="q-round-info">({{ q.exam.round_number }}-{{ q.number }})</span>
                 </div>
             </div>
 

@@ -1,0 +1,2 @@
+{# 문제집의 과목이 아닌 다른 과목 시험에 나온 문제에만 과목 이름표를 붙인다 #}
+{% if subject and topic_set.subject_id and subject.id != topic_set.subject_id %}<span class="other-subject" style="display:inline-block; background:#1e5a8a; color:#fff; font-size:15px; font-weight:700; line-height:1.4; padding:2px 10px; border-radius:12px; margin-right:6px; white-space:nowrap;">{{ subject.name }}에서 출제</span>{% endif %}
