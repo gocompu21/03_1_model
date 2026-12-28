@@ -58,6 +58,8 @@
             b.setAttribute('onclick', code.replace('&playsinline=1', '&playsinline=1&controls=0&disablekb=1'));
     });
 
+    let closeNow = null;   // 지금 도는 영상을 닫는 함수. 한 번에 하나만 튼다
+
     function clock(sec) {
         sec = Math.floor(sec + 0.05);
         return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
@@ -109,6 +111,7 @@
             say({ event: 'command', func: 'seekTo', args: [s + want, true] });
         }
         function close() {
+            if (closeNow === close) closeNow = null;
             window.removeEventListener('message', hear);
             clearInterval(tick);
             watch.disconnect();
@@ -164,6 +167,8 @@
             k.preventDefault();
             seek(Number(bar.value) + step);
         });
+        if (closeNow) closeNow();
+        closeNow = close;
         face(true);
         paint(0);
     }
