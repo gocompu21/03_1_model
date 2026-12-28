@@ -1,35 +1,48 @@
-{# 전체 영상보기: 하위 목차의 소개 영상을 절 번호 순서로 이어서 보는 창 (chapter_detail.html 에서만 쓴다) #}
+{# 전체 영상보기: 하위 목차의 소개 영상을 절 번호 순서로 이어서 보는 창 (chapter_list.html 에서 쓴다. 여는 상자는 _chapter_item.html 에 있다) #}
 <style>
-    .vt-open {
+    /* 7 과 7.1 사이의 안내 상자 */
+    .vt-box {
         display: flex;
         align-items: center;
-        gap: 14px;
+        gap: 12px 24px;
+        margin: 8px 0 10px;
+        padding: 16px 20px;
+        border: 1.5px solid #74c69d;
+        border-radius: 14px;
+        background: linear-gradient(135deg, #e3f6ea 0%, #f7fdf9 100%);
+    }
+    .vt-box-text { flex: 1; min-width: 0; }
+    .vt-box-text strong { display: block; color: #1a4a2e; font-size: 1.15rem; line-height: 1.4; }
+    .vt-box-text p {
+        margin: 4px 0 0; color: #3d4f45; font-size: 0.95rem; line-height: 1.6;
+        word-break: keep-all;
+    }
+    .vt-box-go { flex: none; width: 230px; text-align: center; }
+    .vt-box-go small {
+        display: block; margin-top: 6px; color: #4a6356; font-size: 0.82rem; line-height: 1.4;
+        word-break: keep-all;
+    }
+    .vt-open {
         width: 100%;
-        margin: 0 0 22px;
-        padding: 14px 20px;
+        min-height: 48px;
+        padding: 8px 16px;
         border: 0;
-        border-radius: 12px;
+        border-radius: 24px;
         background: linear-gradient(135deg, #2d6a4f, #40916c);
         color: #fff;
         font-family: inherit;
-        text-align: left;
+        font-size: 1.1rem;
+        font-weight: 700;
         cursor: pointer;
-        box-shadow: 0 3px 10px rgba(45, 106, 79, 0.3);
+        box-shadow: 0 3px 8px rgba(45, 106, 79, 0.35);
     }
     .vt-open:hover { background: linear-gradient(135deg, #1b4332, #2d6a4f); }
-    .vt-open-icon {
-        flex: none;
-        width: 44px; height: 44px;
-        border-radius: 50%;
-        background: #fff;
-        color: #2d6a4f;
-        font-size: 1.1rem;
-        line-height: 44px;
-        text-align: center;
-        text-indent: 3px;
+    @media (max-width: 640px) {
+        .vt-box { flex-direction: column; align-items: stretch; padding: 12px 14px; }
+        .vt-box-text strong { font-size: 1.05rem; }
+        .vt-box-text p { font-size: 0.88rem; line-height: 1.5; }
+        .vt-box-go { width: auto; }
     }
-    .vt-open b { display: block; font-size: 1.2rem; line-height: 1.4; }
-    .vt-open small { display: block; font-size: 0.88rem; line-height: 1.45; color: #d8f3dc; }
 
     .vt-dialog {
         width: min(1180px, calc(100vw - 32px));
@@ -146,16 +159,8 @@
         .vt-screen { max-height: calc(100vh - 56px); }
         .vt-side { width: 230px; }
     }
-    @media print { .vt-open { display: none; } }
+    @media print { .vt-box { display: none; } }
 </style>
-
-<button type="button" class="vt-open" id="vtOpen">
-    <span class="vt-open-icon" aria-hidden="true">▶</span>
-    <span>
-        <b>전체 영상보기</b>
-        <small id="vtOpenNote">{{ video_tour.range }} 소개 영상 {{ video_tour.items|length }}편을 이어 봅니다</small>
-    </span>
-</button>
 
 <dialog class="vt-dialog" id="vtDialog" aria-labelledby="vtTitle">
     <div class="vt-head">
@@ -204,7 +209,7 @@
     const dialog = $('vtDialog'), list = $('vtList'), msg = $('vtMsg');
     const buttons = [...list.querySelectorAll('.vt-item')];
     const heads = [...list.querySelectorAll('h3')];
-    const KEY = 'videoTour{{ chapter.id }}';
+    const KEY = 'videoTour{{ video_tour.chapter_id }}';
     const firstNote = $('vtOpenNote').textContent;
     const MAX_ERRORS = 5;     // 잇달아 이만큼 안 나오면 영상이 아니라 연결 문제로 본다
 

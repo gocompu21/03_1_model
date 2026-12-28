@@ -41,6 +41,19 @@
 </div>
 {% if chapter.children.all %}
     <div id="children-{{ chapter.id }}" class="chapter-children" style="transition: all 0.3s ease; overflow: hidden; display: block;">
+    {# 7 과 7.1 사이의 안내 상자. 단추를 누르면 _video_tour.html 의 창이 열린다 #}
+    {% if video_tour.chapter_id == chapter.id %}
+    <div class="vt-box">
+        <div class="vt-box-text">
+            <strong>영상으로 한 번에 보는 7장 해충</strong>
+            <p>7장에 나오는 해충을 이해하기 쉽게 짧은 영상으로 모았습니다. 7.1부터 7.5까지 저절로 이어지니, 몰아서 보시면 해충의 생김새와 피해 모습을 익히는 데 큰 도움이 됩니다.</p>
+        </div>
+        <div class="vt-box-go">
+            <button type="button" class="vt-open" id="vtOpen">▶ 전체 영상보기</button>
+            <small id="vtOpenNote">영상 {{ video_tour.items|length }}편 · 보던 곳부터 이어 보기</small>
+        </div>
+    </div>
+    {% endif %}
     {% for child in chapter.children.all %}
         {# exam_stars 를 함께 넘겨야 하위 목차에서도 별이 보인다 #}
         {% include 'practice/_chapter_item.html' with chapter=child exam_stars=exam_stars %}

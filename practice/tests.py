@@ -223,7 +223,7 @@ class SafeHtmlTests(SimpleTestCase):
 
 
 class VideoTourTests(TestCase):
-    """수목해충학 7장 화면의 '전체 영상보기'"""
+    """수목해충학 목차 목록의 7 과 7.1 사이에 놓는 '전체 영상보기'"""
 
     VIDEO = ('<div class="intro-video"><button onclick="https://www.youtube.com/embed/%s'
              '?start=5&amp;end=20&amp;rel=0"></button><div style="font-size:13px; color:#555;">'
@@ -243,26 +243,33 @@ class VideoTourTests(TestCase):
             c = Chapter.objects.create(book=book, parent=mid[code[:3]], code=code, title=title)
             ChapterContent.objects.create(chapter=c, author=cls.user,
                                           content=cls.VIDEO % video if video else '본문')
-        cls.leaf = c
-        other = Book.objects.create(name='수목병리학', subject='수목병리학')
-        cls.other = Chapter.objects.create(book=other, code='7', title='다른 과목 7장')
+        cls.book = book
+        cls.other = Book.objects.create(name='수목병리학', subject='수목병리학')
+        Chapter.objects.create(book=cls.other, code='7', title='다른 과목 7장')
 
-    def get(self, chapter):
+    def get(self, name, pk):
         self.client.force_login(self.user)
-        return self.client.get(reverse('practice:chapter_detail', args=[chapter.id]))
+        return self.client.get(reverse('practice:' + name, args=[pk]))
 
     def test_order_and_missing(self):
-        r = self.get(self.top)
+        r = self.get('chapter_list', self.book.id)
         tour = r.context['video_tour']
         self.assertEqual([i['code'] for i in tour['items']], ['7.1.2', '7.1.10', '7.2.1', '7.2.18'])
         self.assertEqual([g['code'] for g in tour['groups']], ['7.1', '7.2'])
         self.assertEqual([m['code'] for m in tour['missing']], ['7.1.3'])
         first = tour['items'][0]
         self.assertEqual((first['v'], first['s'], first['e'], first['src']), ('aaaaaaaaa02', 5, 20, '채널'))
-        self.assertContains(r, 'id="vtOpen"')
+        self.assertContains(r, '영상 4편')
+        # 7 줄 다음, 7.1 줄 앞에 한 번만 놓인다
+        html = r.content.decode()
+        self.assertEqual(html.count('id="vtOpen"'), 1)
+        spots = [html.index(x) for x in ('id="chapter-%d"' % self.top.id, 'id="children-%d"' % self.top.id,
+                                         'id="vtOpen"', 'id="chapter-%d"' % self.top.children.first().id)]
+        self.assertEqual(spots, sorted(spots))
 
-    def test_other_chapters_unchanged(self):
-        for chapter in (self.top.children.first(), self.leaf, self.other):
-            r = self.get(chapter)
-            self.assertIsNone(r.context['video_tour'])
+    def test_not_on_other_pages(self):
+        for name, pk in (('chapter_list', self.other.id), ('chapter_detail', self.top.id)):
+            r = self.get(name, pk)
+            self.assertEqual(r.status_code, 200)
             self.assertNotContains(r, 'vtOpen')
+            self.assertNotContains(r, 'vtData')

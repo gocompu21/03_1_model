@@ -65,6 +65,7 @@ def chapter_list(request, book_id):
         'book': book,
         'root_chapters': root_chapters,
         'exam_stars': _exam_star_map(book),
+        'video_tour': _video_tour(book),
     })
 
 
@@ -468,20 +469,23 @@ def _code_key(code):
     return tuple(int(p) if p.isdigit() else 999 for p in code.split('.'))
 
 
-def _video_tour(chapter):
-    """'전체 영상보기'에 쓸 소개 영상 목록. 수목해충학 7장 화면에만 있다(다른 목차는 None).
+def _video_tour(book):
+    """목차 목록의 '전체 영상보기'에 쓸 소개 영상 목록. 수목해충학 7장에만 있다(다른 교재는 None).
 
     소개 영상은 7.1~7.5 아래 목차의 본문 맨 앞에 들어 있고,
     본문에 없는 몇 종은 해충 암기 자료(memorize_extra.json)에 있다.
     """
-    if chapter.code != '7' or chapter.book.subject != '수목해충학':
+    if book.subject != '수목해충학':
+        return None
+    chapter = Chapter.objects.filter(book=book, parent=None, code='7').first()
+    if chapter is None:
         return None
     from pestid.views import CHAPTER_ALIAS, FIRST_ROUND_CODE, _extra, _intro_video
 
     extra = _extra()
     # 본문 전체는 무거우므로 영상이 있는 앞부분만 읽는다
     rows = sorted(
-        Chapter.objects.filter(book_id=chapter.book_id, code__regex=FIRST_ROUND_CODE)
+        Chapter.objects.filter(book=book, code__regex=FIRST_ROUND_CODE)
         .values_list('id', 'code', 'title', Substr('content__content', 1, 9000)),
         key=lambda r: _code_key(r[1]))
     names = dict(Chapter.objects.filter(parent=chapter).values_list('code', 'title'))
@@ -503,10 +507,10 @@ def _video_tour(chapter):
         return None
     groups = [{'code': c, 'title': names.get(c, ''), 'items': g} for c, g in groups.items()]
     return {
+        'chapter_id': chapter.id,   # 이 목차 바로 아래에 상자를 놓는다
         'items': items,
         'missing': missing,
         'groups': groups,
-        'range': '%s ~ %s' % (groups[0]['code'], groups[-1]['code']),
     }
 
 
@@ -570,7 +574,6 @@ def chapter_detail(request, chapter_id):
         'linked_posts': linked_posts,
         'exam_sets': exam_sets,
         'ask_store': _textbook_store(chapter),
-        'video_tour': _video_tour(chapter),
     })
 
 
