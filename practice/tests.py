@@ -277,6 +277,13 @@ class VideoTourTests(TestCase):
                          'strict-origin-when-cross-origin')
         self.assertEqual(self.get('chapter_detail', self.top.id)['Referrer-Policy'], 'same-origin')
 
+    def test_progress_bar_under_body_video(self):
+        """본문에 영상이 있는 목차에만 진행 바 조각이 붙는다"""
+        for code, there in (('7.1.2', True), ('7.1.3', False)):
+            r = self.get('chapter_detail', Chapter.objects.get(code=code).id)
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual('bv-bar' in r.content.decode(), there, code)
+
     def test_not_on_other_pages(self):
         for name, pk in (('chapter_list', self.other.id), ('chapter_detail', self.top.id)):
             r = self.get(name, pk)

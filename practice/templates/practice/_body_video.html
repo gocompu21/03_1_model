@@ -1,0 +1,142 @@
+{% comment %}
+본문 영상(.intro-video) 밑의 진행 바와 한국어 자막. 영상이 도는 동안에만 있고 끝나면 사라진다.
+유튜브 틀은 본문 단추의 onclick 이 만든다. 여기서는 그 틀을 찾아 시각을 듣고 바를 붙인다.
+자막은 단추의 data-cap='[[초, "글"], ...]' 에서 읽는다(영상 처음부터 센 초).
+{% endcomment %}
+<style>
+    .bv-cap {
+        box-sizing: border-box; min-height: 58px; padding: 7px 12px;
+        display: flex; align-items: center; justify-content: center;
+        background: #111; color: #fff; font-size: 16px; line-height: 1.4; text-align: center; word-break: keep-all;
+    }
+    .bv-progress { display: flex; align-items: center; gap: 10px; padding: 0 12px 0 8px; background: #f0f7f4; }
+    .bv-bar {
+        --p: 0%;
+        -webkit-appearance: none; appearance: none;
+        flex: 1; min-width: 0; height: 36px; margin: 0; padding: 0;
+        background: transparent; cursor: pointer; touch-action: none;
+    }
+    .bv-bar::-webkit-slider-runnable-track {
+        height: 8px; border-radius: 4px;
+        background: linear-gradient(90deg, #2d6a4f var(--p), #c4dccf var(--p));
+    }
+    .bv-bar::-moz-range-track { height: 8px; border-radius: 4px; background: #c4dccf; }
+    .bv-bar::-moz-range-progress { height: 8px; border-radius: 4px; background: #2d6a4f; }
+    .bv-bar::-webkit-slider-thumb {
+        -webkit-appearance: none; appearance: none;
+        width: 18px; height: 18px; margin-top: -5px; border: 3px solid #fff; border-radius: 50%;
+        background: #2d6a4f; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    }
+    .bv-bar::-moz-range-thumb {
+        width: 12px; height: 12px; border: 3px solid #fff; border-radius: 50%;
+        background: #2d6a4f; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    }
+    .bv-bar:focus-visible { outline: 3px solid #ffb300; outline-offset: -3px; }
+    .bv-time { flex: none; font-size: 14px; color: #2d3b33; font-variant-numeric: tabular-nums; }
+</style>
+<script>
+(function () {
+    const YT = 'https://www.youtube.com';
+
+    function clock(sec) {
+        sec = Math.floor(sec + 0.05);
+        return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+    }
+
+    function attach(btn, box, frame) {
+        const q = new URL(frame.src).searchParams;
+        const s = Number(q.get('start')) || 0;
+        let e = Number(q.get('end')) || 0;
+        let caps = [];
+        try { caps = JSON.parse(btn.dataset.cap || '[]'); } catch (x) { /* 자막 없이 튼다 */ }
+
+        const ui = document.createElement('div');
+        ui.className = 'bv-ui';
+        ui.innerHTML = (caps.length ? '<div class="bv-cap"></div>' : '') +
+            '<div class="bv-progress"><input type="range" class="bv-bar" min="0" max="1" step="0.1" value="0" ' +
+            'aria-label="영상 진행 위치"><span class="bv-time"></span></div>';
+        box.after(ui);
+        const cap = ui.querySelector('.bv-cap'), bar = ui.querySelector('.bv-bar'), time = ui.querySelector('.bv-time');
+        let ready = false, dragging = false, want = 0, seekAt = 0, tries = 0;
+
+        function say(o) { if (frame.contentWindow) frame.contentWindow.postMessage(JSON.stringify(o), YT); }
+        function paint(pos) {
+            const len = Math.max(0, e - s);
+            pos = Math.min(Math.max(pos, 0), len);
+            bar.max = len || 1;
+            bar.value = pos;
+            bar.style.setProperty('--p', (len ? pos / len * 100 : 0) + '%');
+            const text = clock(pos) + ' / ' + (len ? clock(len) : '-:--');
+            if (time.textContent !== text) { time.textContent = text; bar.setAttribute('aria-valuetext', text); }
+            if (cap) {
+                let line = '';
+                for (const c of caps) if (c[0] <= s + pos + 0.2) line = c[1];
+                if (cap.textContent !== line) cap.textContent = line;
+            }
+        }
+        function seek(pos) {
+            if (!ready) { paint(0); return; }
+            want = Math.min(Math.max(pos, 0), Math.max(0, e - s - 0.3));
+            paint(want);
+            seekAt = Date.now();
+            say({ event: 'command', func: 'seekTo', args: [s + want, true] });
+        }
+        function close() {
+            window.removeEventListener('message', hear);
+            clearInterval(tick);
+            watch.disconnect();
+            ui.remove();
+            // 옮긴 뒤에는 유튜브가 끝 시각에 멈추지 않을 수 있어 여기서 처음 화면으로 돌린다
+            if (frame.isConnected) frame.replaceWith(btn);
+        }
+        function hear(ev) {
+            if (ev.source !== frame.contentWindow || ev.origin !== YT) return;
+            let d;
+            try { d = JSON.parse(ev.data).info; } catch (x) { return; }
+            if (!d || typeof d !== 'object') return;
+            if (!e && d.duration) e = d.duration;
+            if (d.playerState === 0) { close(); return; }
+            if (typeof d.currentTime !== 'number') return;
+            const t = d.currentTime;
+            if (t >= s - 1) ready = true;
+            if (!ready || dragging) return;
+            // 옮겨 달라고 한 뒤 잠깐은 옛 시각이 온다
+            if (Date.now() - seekAt < 1500 && Math.abs(t - s - want) > 2) return;
+            if (e && t >= e) { close(); return; }
+            paint(t - s);
+        }
+        window.addEventListener('message', hear);
+        // 유튜브가 늦게 떠도 시각을 보내 달라고 되풀이해 알린다
+        const tick = setInterval(function () {
+            if (ready || ++tries > 120) { clearInterval(tick); return; }
+            say({ event: 'listening', id: 1, channel: 'widget' });
+        }, 500);
+        const watch = new MutationObserver(function () { if (!frame.isConnected) close(); });
+        watch.observe(box, { childList: true });
+
+        bar.addEventListener('pointerdown', function () { dragging = ready; });
+        bar.addEventListener('input', function () { want = Number(bar.value); paint(ready ? want : 0); });
+        bar.addEventListener('change', function () { dragging = false; seek(want); });
+        ['pointerup', 'pointercancel'].forEach(function (type) {
+            bar.addEventListener(type, function () { setTimeout(function () { dragging = false; }, 80); });
+        });
+        bar.addEventListener('keydown', function (k) {
+            const step = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5, PageDown: -10, PageUp: 10 }[k.key];
+            if (!step) return;
+            k.preventDefault();
+            seek(Number(bar.value) + step);
+        });
+        paint(0);
+    }
+
+    document.addEventListener('click', function (ev) {
+        const btn = ev.target.closest('.intro-video button[onclick*="youtube.com/embed"]');
+        if (!btn) return;
+        const box = btn.parentNode;
+        setTimeout(function () {   // 단추의 onclick 이 틀을 넣은 다음
+            const frame = box.querySelector('iframe');
+            if (frame) attach(btn, box, frame);
+        }, 0);
+    }, true);
+})();
+</script>

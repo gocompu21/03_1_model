@@ -2725,4 +2725,5 @@ document.addEventListener('DOMContentLoaded', function() {
 
 </script>
 {% include 'includes/term_panel_bottom.html' %}
+{% if 'intro-video' in content.content %}{% include 'practice/_body_video.html' %}{% endif %}
 {% endblock %}
