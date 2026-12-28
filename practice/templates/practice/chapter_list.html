@@ -414,25 +414,24 @@
     .exam-freq {
         display: inline-flex;
         align-items: center;
-        gap: 3px;
+        gap: 2px;
         margin-left: 8px;
         flex-wrap: wrap;
         vertical-align: middle;
     }
 
-    /* 배지는 모두 같은 크기로 (5, 12 처럼 자릿수가 달라도).
-       모서리를 살짝만 둥글려 알약 모양보다 좌우 자리를 덜 쓴다 */
+    /* 안테나 막대처럼 세로로 길고 가늘게. 12 처럼 두 자리여도 같은 너비 */
     .exam-freq .round-badge {
         display: inline-block;
-        width: 20px;
+        width: 13px;
         box-sizing: border-box;
         text-align: center;
         color: white;
-        padding: 0 1px;
-        border-radius: 3px;
-        font-size: 12px;
-        font-weight: 700;
-        line-height: 17px;
+        border-radius: 2px;
+        font-size: 10px;
+        font-weight: 400;
+        letter-spacing: -0.5px;
+        line-height: 20px;
         white-space: nowrap;
         background: #757575;
     }
@@ -459,16 +458,11 @@
         transition: background 0.4s ease, box-shadow 0.4s ease;
     }
 
-    /* 좁은 화면에서도 배지를 보인다. 대신 조금 더 작게 */
+    /* 좁은 화면에서도 배지를 보인다 */
     @media (max-width: 640px) {
         .exam-freq {
             margin-left: 4px;
             gap: 2px;
-        }
-        .exam-freq .round-badge {
-            width: 18px;
-            font-size: 11px;
-            line-height: 16px;
         }
     }
 
