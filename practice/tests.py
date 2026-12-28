@@ -399,6 +399,8 @@ class OtherSubjectBadgeTests(TestCase):
         self.assertContains(self.client.get(f'{solve}?from=chapter'), f'href="{detail}#exam-sets"')
         self.assertNotContains(self.client.get(solve), f'{detail}#exam-sets')
         self.assertContains(self.client.get(solve), '목록으로')
+        self.assertNotContains(self.client.get(f'{solve}?from=chapter'), '내용 다시 보기')
+        self.assertContains(self.client.get(solve), '내용 다시 보기')
         ChapterContent.objects.create(chapter=chapter, author=user, content='본문')
         # 목차 목록에는 문제마다 회차만 나온다
         html = self.client.get(reverse('practice:chapter_list', args=[book.id])).content.decode()
