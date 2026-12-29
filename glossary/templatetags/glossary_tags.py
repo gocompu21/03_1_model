@@ -126,8 +126,18 @@ def autolink_terms(content, subject_name=None):
     # 통째로 바꾸면 속성 속 글자(_nghost-... 의 host)에도 링크가 끼어들어
     # 태그가 깨지고 속성이 화면에 글자로 나온다
     parts = HTML_TAG_RE.split(str(content))
-    for i in range(0, len(parts), 2):
-        parts[i] = pattern.sub(replace_func, parts[i])
+    # 이미 링크인 글자(영상·사진 출처 등)에는 넣지 않는다. 링크 안에 링크가
+    # 들어가면 브라우저가 바깥 링크를 그 자리에서 끊는다
+    in_link = False
+    for i, part in enumerate(parts):
+        if i % 2:
+            tag = part[:3].lower()
+            if tag in ('<a ', '<a>'):
+                in_link = True
+            elif tag == '</a':
+                in_link = False
+        elif not in_link:
+            parts[i] = pattern.sub(replace_func, part)
     return mark_safe(''.join(parts))
 
 
