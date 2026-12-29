@@ -42,6 +42,15 @@
     .bv-btn svg { width: 20px; height: 20px; fill: currentColor; }
     .bv-btn:focus-visible { outline: 3px solid #ffb300; outline-offset: -3px; }
     .bv-time { flex: none; font-size: 14px; color: #2d3b33; font-variant-numeric: tabular-nums; }
+    /* 크게 보기: 유튜브 틀만 키우면 자막과 바가 빠지므로 영상·자막·바를 담은 칸을 통째로 키운다 */
+    .bv-big { display: flex !important; flex-direction: column; width: 100%; height: 100%; margin: 0; background: #000; }
+    .bv-big > *:not(.bv-on):not(.bv-ui) { display: none !important; }
+    .bv-big > .bv-on { flex: 1 1 0; min-height: 0; padding: 0 !important; margin: 0 !important; max-width: none !important; }
+    .bv-big > .bv-ui { flex: none; width: 100%; }
+    .bv-big .bv-cap { font-size: clamp(18px, 2.2cqi, 40px); }
+    .bv-big .bv-progress { background: #111; padding: 0 12px; }
+    .bv-big .bv-btn, .bv-big .bv-time { color: #fff; }
+    .bv-big .bv-bar::-webkit-slider-runnable-track { background: linear-gradient(90deg, #52b788 var(--p), #555 var(--p)); }
 </style>
 <script>
 (function () {
@@ -50,7 +59,8 @@
     const ICON = {
         pause: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>',
         play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg>',
-        full: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v2H6v4H4zM14 4h6v6h-2V6h-4zM4 14h2v4h4v2H4zM18 14h2v6h-6v-2h4z"/></svg>'
+        full: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v2H6v4H4zM14 4h6v6h-2V6h-4zM4 14h2v4h4v2H4zM18 14h2v6h-6v-2h4z"/></svg>',
+        small: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h2v6H4V8h4zM14 4h2v4h4v2h-6zM4 14h6v6H8v-4H4zM14 14h6v2h-4v4h-2z"/></svg>'
     };
 
     // 유튜브 틀은 단추의 onclick 이 만들므로, 틀기 전에 주소에 '조작 단추 없음'을 넣어 둔다
@@ -117,6 +127,10 @@
             window.removeEventListener('message', hear);
             clearInterval(tick);
             watch.disconnect();
+            document.removeEventListener('fullscreenchange', sized);
+            if (document.fullscreenElement === wrap) document.exitFullscreen().catch(function () {});
+            wrap.classList.remove('bv-big');
+            box.classList.remove('bv-on');
             ui.remove();
             // 옮긴 뒤에는 유튜브가 끝 시각에 멈추지 않을 수 있어 여기서 처음 화면으로 돌린다
             if (frame.isConnected) frame.replaceWith(btn);
@@ -155,7 +169,22 @@
             say({ event: 'command', func: playing ? 'pauseVideo' : 'playVideo', args: [] });
         });
         // 아이폰처럼 크게 보기를 못 하는 기기에서는 단추를 감춘다
-        if (frame.requestFullscreen) full.addEventListener('click', function () { frame.requestFullscreen(); });
+        const wrap = box.parentNode;
+        function sized() {
+            const big = document.fullscreenElement === wrap;
+            wrap.classList.toggle('bv-big', big);
+            box.classList.toggle('bv-on', big);
+            full.innerHTML = big ? ICON.small : ICON.full;
+            full.setAttribute('aria-label', big ? '원래 크기로' : '크게 보기');
+        }
+        document.addEventListener('fullscreenchange', sized);
+        if (wrap.requestFullscreen) full.addEventListener('click', function () {
+            if (document.fullscreenElement === wrap) { document.exitFullscreen(); return; }
+            wrap.requestFullscreen().then(function () {
+                // 휴대폰은 가로로 돌려 준다. 못 하는 기기는 그대로 둔다
+                if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(function () {});
+            }).catch(function () {});
+        });
         else full.style.display = 'none';
         bar.addEventListener('pointerdown', function () { dragging = ready; });
         bar.addEventListener('input', function () { want = Number(bar.value); paint(ready ? want : 0); });
