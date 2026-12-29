@@ -284,6 +284,18 @@ class VideoTourTests(TestCase):
             self.assertEqual(r.status_code, 200)
             self.assertEqual('bv-bar' in r.content.decode(), there, code)
 
+    def test_bottom_buttons(self):
+        """맨 아래에 '목차'와 '다음'. 마지막 목차에는 '다음'이 없다"""
+        def nav(code):
+            html = self.get('chapter_detail', Chapter.objects.get(code=code).id).content.decode()
+            return html.split('<div class="bottom-nav">')[1].split('</div>')[0]
+        # 7.1.3 다음은 내용 없는 제목 7.2 를 건너뛰고 7.2.1
+        self.assertIn('>목차</a>', nav('7.1.3'))
+        self.assertIn('href="%s"' % reverse('practice:chapter_detail',
+                                            args=[Chapter.objects.get(code='7.2.1').id]), nav('7.1.3'))
+        self.assertIn('>다음</a>', nav('7.1.3'))
+        self.assertNotIn('다음', nav('7.2.18'))
+
     def test_not_on_other_pages(self):
         for name, pk in (('chapter_list', self.other.id), ('chapter_detail', self.top.id)):
             r = self.get(name, pk)

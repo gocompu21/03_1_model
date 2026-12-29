@@ -671,6 +671,12 @@
         margin-top: 30px;
     }
 
+    .bottom-nav .btn {
+        min-width: 120px;
+        box-sizing: border-box;
+        justify-content: center;
+    }
+
     /* 반응형 - 태블릿 */
     @media (max-width: 768px) {
         main.container {
@@ -831,8 +837,9 @@
             padding: 5px 12px;
         }
 
-        .bottom-nav .btn-secondary {
-            display: none;
+        /* 두 단추가 한 줄을 반씩 나눠 쓴다 */
+        .bottom-nav .btn {
+            flex: 1;
         }
 
         .btn {
@@ -1545,9 +1552,10 @@
         
         <!-- Bottom Navigation -->
         <div class="bottom-nav">
-            <a href="{% url 'practice:chapter_list' chapter.book.id %}#chapter-{{ chapter.id }}" class="btn btn-secondary">
-                📚 목차로 돌아가기
-            </a>
+            <a href="{% url 'practice:chapter_list' chapter.book.id %}#chapter-{{ chapter.id }}" class="btn btn-secondary">목차</a>
+            {% if next_chapter %}
+            <a href="{% url 'practice:chapter_detail' next_chapter.id %}" class="btn btn-primary" title="{{ next_chapter.code }} {{ next_chapter.title }}">다음</a>
+            {% endif %}
             {# 문제 풀기 단추는 각 섹터 머리줄로 옮겼다 #}
         </div>
     </div>

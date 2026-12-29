@@ -666,6 +666,7 @@ def chapter_detail(request, chapter_id):
         'content': content,
         'questions': questions,
         'siblings': nearby_chapters,  # 이름은 그대로 유지 (템플릿 호환)
+        'next_chapter': next_chapter(chapter),
         'linked_posts': linked_posts,
         'exam_sets': exam_sets,
         'ask_store': _textbook_store(chapter),
