@@ -5,10 +5,12 @@
 자막은 단추의 data-cap='[[초, "글"], ...]' 에서 읽는다(영상 처음부터 센 초).
 {% endcomment %}
 <style>
+    /* 자막 글씨는 영상 폭에 맞춘다: 휴대폰·작은 영상 18px, 큰 영상 23px. 높이는 늘 두 줄 자리 */
+    .bv-ui { container-type: inline-size; }
     .bv-cap {
-        box-sizing: border-box; min-height: 58px; padding: 7px 12px;
+        box-sizing: border-box; min-height: calc(2.7em + 16px); padding: 8px 12px;
         display: flex; align-items: center; justify-content: center;
-        background: #111; color: #fff; font-size: 16px; line-height: 1.4; text-align: center; word-break: keep-all;
+        background: #111; color: #fff; font-size: clamp(18px, 2.9cqi, 23px); line-height: 1.35; text-align: center; word-break: keep-all;
     }
     .bv-progress { display: flex; align-items: center; gap: 6px; padding: 0 4px; background: #f0f7f4; }
     .bv-bar {
