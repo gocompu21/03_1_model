@@ -46,6 +46,13 @@
     .bv-big > *:not(.bv-on):not(.bv-ui) { display: none !important; }
     .bv-big > .bv-on { flex: 1 1 0; min-height: 0; padding: 0 !important; margin: 0 !important; max-width: none !important; }
     .bv-big > .bv-ui { flex: none; width: 100%; }
+    /* 전체 화면을 못 여는 곳(아이폰, 일부 앱 안의 브라우저)에서는 브라우저 창을 가득 채운다 */
+    .bv-fill {
+        position: fixed !important; inset: 0; z-index: 10002;
+        width: 100% !important; max-width: none !important; height: 100vh !important; height: 100dvh !important;
+        margin: 0 !important; padding: 0 !important;
+    }
+    html:has(.bv-fill) { overflow: hidden; }
     .bv-big .bv-cap { font-size: clamp(18px, 2.2cqi, 40px); }
     .bv-big .bv-progress { background: #111; padding: 0 12px; }
     .bv-big .bv-btn, .bv-big .bv-time { color: #fff; }
@@ -79,6 +86,7 @@
     });
 
     let closeNow = null;   // 지금 도는 영상을 닫는 함수. 한 번에 하나만 튼다
+    let noFull = !document.documentElement.requestFullscreen;   // 전체 화면을 못 여는 곳인지. 한 번 안 되면 그 뒤로는 바로 창을 채운다
 
     function clock(sec) {
         sec = Math.floor(sec + 0.05);
@@ -139,6 +147,7 @@
             clearInterval(tick);
             watch.disconnect();
             if (voice) voice.stop();
+            fill(false);
             document.removeEventListener('fullscreenchange', sized);
             if (document.fullscreenElement === wrap) document.exitFullscreen().catch(function () {});
             wrap.classList.remove('bv-big');
@@ -184,24 +193,43 @@
         play.addEventListener('click', function () {
             say({ event: 'command', func: playing ? 'pauseVideo' : 'playVideo', args: [] });
         });
-        // 아이폰처럼 크게 보기를 못 하는 기기에서는 단추를 감춘다
         const wrap = box.parentNode;
+        let filling = false;   // 전체 화면 대신 브라우저 창을 가득 채운 상태
         function sized() {
-            const big = document.fullscreenElement === wrap;
+            const big = filling || document.fullscreenElement === wrap;
+            wrap.classList.toggle('bv-fill', filling);
             wrap.classList.toggle('bv-big', big);
             box.classList.toggle('bv-on', big);
             full.innerHTML = big ? ICON.small : ICON.full;
             full.setAttribute('aria-label', big ? '원래 크기로' : '크게 보기');
         }
+        function esc(k) { if (k.key === 'Escape') { k.stopPropagation(); fill(false); } }
+        function fill(on) {
+            if (filling === on) return;
+            filling = on;
+            document[on ? 'addEventListener' : 'removeEventListener']('keydown', esc, true);
+            sized();
+        }
         document.addEventListener('fullscreenchange', sized);
-        if (wrap.requestFullscreen) full.addEventListener('click', function () {
+        full.addEventListener('click', function () {
             if (document.fullscreenElement === wrap) { document.exitFullscreen(); return; }
+            if (filling || noFull) { fill(!filling); return; }
+            // 된다고도 안 된다고도 답하지 않는 브라우저가 있어, 조금 기다려도 안 열리면 창을 채운다
+            const late = setTimeout(refused, 500);
+            function refused() {
+                clearTimeout(late);
+                if (document.fullscreenElement === wrap || !ui.isConnected) return;
+                noFull = true;
+                fill(true);
+            }
             wrap.requestFullscreen().then(function () {
+                clearTimeout(late);
+                noFull = false;
+                fill(false);
                 // 휴대폰은 가로로 돌려 준다. 못 하는 기기는 그대로 둔다
                 if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(function () {});
-            }).catch(function () {});
+            }, refused);
         });
-        else full.style.display = 'none';
         bar.addEventListener('pointerdown', function () { dragging = ready; });
         bar.addEventListener('input', function () { want = Number(bar.value); if (voice) voice.hush(); paint(ready ? want : 0); });
         bar.addEventListener('change', function () { dragging = false; seek(want); });
