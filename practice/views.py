@@ -1,3 +1,5 @@
+import html
+import json
 import logging
 import re
 import time
@@ -564,6 +566,24 @@ def _code_key(code):
     return tuple(int(p) if p.isdigit() else 999 for p in code.split('.'))
 
 
+# 본문 맨 앞 영상 단추의 자막(data-cap)과 우리말 해설(data-voice). 값 속의 따옴표와 꺾쇠는 &quot; &gt; 꼴이다
+INTRO_BUTTON = re.compile(r'class="intro-video".*?<button([^>]*)', re.S)
+
+
+def _video_lines(content):
+    """본문 맨 앞 영상의 자막 [[초, 글], ...] 과 해설 [[소리 주소, 초], ...]. 없는 것은 뺀다."""
+    button = INTRO_BUTTON.search(content or '')
+    out = {}
+    for key in ('cap', 'voice'):
+        m = button and re.search(r'data-%s="([^"]*)"' % key, button[1])
+        try:
+            if m and (rows := json.loads(html.unescape(m[1]))):
+                out[key] = rows
+        except ValueError:
+            pass   # 자막이나 해설 없이 튼다
+    return out
+
+
 def _video_tour(book):
     """목차 목록의 '전체 영상보기'에 쓸 소개 영상 목록. 수목해충학 7장에만 있다(다른 교재는 None).
 
@@ -595,7 +615,7 @@ def _video_tour(book):
         if not video:
             missing.append(item)
             continue
-        item.update(video)
+        item.update(video, **_video_lines(head))
         items.append(item)
         groups.setdefault(code.rpartition('.')[0], []).append(item)
     if not items:

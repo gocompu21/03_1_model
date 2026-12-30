@@ -1,0 +1,146 @@
+{% comment %}
+영상의 한국어 자막 칸과 '우리말 해설'(자막을 우리말 목소리로 읽어 주기).
+본문 영상(_body_video.html)과 전체 영상보기(_video_tour.html)가 함께 쓴다.
+{% endcomment %}
+<style>
+    /* 자막 글씨는 영상 폭에 맞춘다: 휴대폰·작은 영상 18px, 큰 영상 23px. 높이는 늘 두 줄 자리 */
+    .bv-ui { container-type: inline-size; }
+    .bv-cap {
+        box-sizing: border-box; min-height: calc(2.7em + 16px); padding: 8px 12px;
+        display: flex; align-items: center; justify-content: center;
+        background: #111; color: #fff; font-size: clamp(18px, 2.9cqi, 23px); line-height: 1.35; text-align: center; word-break: keep-all;
+    }
+    /* 우리말 해설 켜고 끄기. 칸이 좁으면 진행 바가 짧아지지 않게 아랫줄로 내린다 */
+    .bv-voice {
+        flex: none; display: flex; align-items: center; justify-content: center; gap: 5px; height: 36px; padding: 0 10px;
+        border: 2px solid #2d6a4f; border-radius: 6px; background: #fff; color: #2d6a4f;
+        font: inherit; font-size: 16px; font-weight: 700; line-height: 1; white-space: nowrap; cursor: pointer;
+    }
+    .bv-voice[aria-pressed="true"] { background: #2d6a4f; color: #fff; }
+    .bv-voice svg { width: 18px; height: 18px; fill: currentColor; }
+    .bv-voice:focus-visible { outline: 3px solid #ffb300; outline-offset: 1px; }
+</style>
+<script>
+window.bvNarration = (function () {
+    const ICON = {
+        sound: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9zM14.5 8v8a4.5 4.5 0 0 0 0-8zM14.5 3.6v2.1a6.5 6.5 0 0 1 0 12.6v2.1a8.6 8.6 0 0 0 0-16.8z"/></svg>',
+        nosound: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9zM21 9.4L19.6 8 17.5 10.1 15.4 8 14 9.4 16.1 11.5 14 13.6 15.4 15l2.1-2.1L19.6 15l1.4-1.4-2.1-2.1z"/></svg>'
+    };
+
+    // 우리말 해설: [["음성 주소", 초], ...] 를 자막 줄마다 하나씩 읽는다.
+    // 소리 요소는 하나만 쓴다. 영상을 튼 누름 안에서 한 번 틀어 두어야 뒤에도 틀 수 있고, 하나라서 겹쳐 읽지 않는다
+    const speaker = new Audio();
+    const HUSH = 'data:audio/wav;base64,UklGRiwAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQgAAACAgICAgICAgA==';
+    // 아이폰·아이패드는 영상 소리 크기를 바꿀 수 없어 원래 소리를 끈다
+    const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const READING = 0.28, RESTING = 0.38;   // 읽는 동안과 쉬는 동안의 영상 소리(원래 크기의 몇 배)
+    function voiceOn() { try { return localStorage.getItem('bvVoice') !== '0'; } catch (x) { return true; } }
+    function unlock() { speaker.src = HUSH; speaker.play().catch(function () {}); }
+
+    // 음성은 영상을 틀기 전에, 단추가 화면에 보일 때부터 앞줄 차례로 받아 둔다. 다시 틀 때는 받아 둔 것을 쓴다
+    const store = new WeakMap();
+    function load(from) {   // from: 본문의 영상 단추(data-voice) 또는 영상 목록의 한 칸(voice)
+        let k = store.get(from);
+        if (!k) {
+            k = { files: [], urls: [], busy: false };
+            try { k.files = from.voice || JSON.parse(from.dataset.voice || '[]'); } catch (x) { /* 해설 없이 튼다 */ }
+            store.set(from, k);
+        }
+        if (k.busy || !voiceOn()) return k;
+        k.busy = true;
+        const todo = k.files.map(function (f, i) { return i; }).filter(function (i) { return !k.urls[i]; });
+        function one() {
+            if (!todo.length) return;
+            const i = todo.shift();
+            return fetch(k.files[i][0]).then(function (r) { if (!r.ok) throw 0; return r.blob(); })
+                .then(function (b) { k.urls[i] = URL.createObjectURL(b); }).catch(function () { /* 못 받은 줄은 자막만 */ }).then(one);
+        }
+        Promise.all([one(), one(), one()]).then(function () { k.busy = false; });
+        return k;
+    }
+
+    function narrator(from, caps, end, say, now) {
+        const files = load(from).files, urls = load(from).urls;
+        let on = voiceOn(), line = null, queue = [], reading = false, running = false;
+        let base = null, vol = null;
+
+        function until(i) { return i + 1 < caps.length ? caps[i + 1][0] - 0.2 : end(); }   // 그 줄 자막이 떠 있는 끝 시각
+        function next() {
+            if (reading || !running || !queue.length) return;
+            const q = queue.shift();
+            if (!urls[q[0]]) { next(); return; }   // 아직 못 받은 줄은 늦게 읽지 않고 건너뛴다
+            reading = true;
+            speaker.src = urls[q[0]];
+            // 많이 밀렸으면 1.15배, 다음 자막까지 남은 틈보다 긴 줄은 그 틈에 들어갈 만큼만(1.15배까지) 빠르게
+            const room = until(q[0]) - now();
+            const fast = now() - q[1] > 1.5 || room <= 0 ? 1.15 : Math.min(1.15, Math.max(1, files[q[0]][1] / room));
+            speaker.defaultPlaybackRate = speaker.playbackRate = fast;
+            speaker.play().catch(function () {});
+        }
+        function done() { if (reading) { reading = false; next(); } }
+        function hush() { speaker.pause(); queue = []; reading = false; line = null; }
+        // 영상 소리: 한 번에 확 바뀌지 않게 조금씩 옮긴다
+        const fade = setInterval(function () {
+            if (IOS || base === null) return;
+            const goal = Math.round(on ? base * (reading ? READING : RESTING) : base);
+            if (vol === goal) return;
+            const step = Math.max(2, Math.abs(goal - vol) / 4);
+            vol = Math.abs(goal - vol) <= step ? goal : Math.round(vol + (goal > vol ? step : -step));
+            say({ event: 'command', func: 'setVolume', args: [vol] });
+        }, 80);
+        function quiet() { say({ event: 'command', func: on ? 'mute' : 'unMute', args: [] }); }
+
+        speaker.onended = speaker.onerror = done;
+        return {
+            get on() { return on; },
+            // 유튜브가 알려 준 원래 크기. 처음 한 번만 받고 그 자리에서 낮춘다
+            volume: function (v) {
+                if (base !== null) return;
+                base = vol = v;
+                if (IOS) { if (on) quiet(); return; }
+                if (on) { vol = Math.round(v * RESTING); say({ event: 'command', func: 'setVolume', args: [vol] }); }
+            },
+            at: function (t) {
+                let i = -1;
+                while (i + 1 < caps.length && caps[i + 1][0] <= t + 0.2) i++;
+                if (i === line || (line !== null && i < line)) return;
+                const jumped = line === null;
+                line = i;
+                if (!on || i < 0 || !files[i]) return;
+                // 옮겨 온 자리에서 이 줄을 다 읽을 틈이 없으면 다음 줄부터 읽는다
+                if (jumped && t - caps[i][0] > 0.7 && until(i) - t < files[i][1] - 1) return;
+                queue.push([i, t]);
+                next();
+            },
+            run: function (go) {
+                if (running === go) return;
+                running = go;
+                if (!go) speaker.pause();
+                else if (reading) speaker.play().catch(function () {});
+                else next();
+            },
+            hush: hush,
+            toggle: function () {
+                on = !on;
+                try { localStorage.setItem('bvVoice', on ? '1' : '0'); } catch (x) { /* 못 남겨도 된다 */ }
+                hush();
+                if (on) { load(from); unlock(); }
+                if (IOS) quiet();
+            },
+            stop: function () {
+                hush();
+                clearInterval(fade);
+                speaker.onended = speaker.onerror = null;
+            }
+        };
+    }
+
+    function face(sw, on) {   // 켜고 끄는 단추의 글
+        sw.setAttribute('aria-pressed', on);
+        sw.setAttribute('aria-label', '우리말 해설');
+        sw.innerHTML = (on ? ICON.sound : ICON.nosound) + '<span>우리말 해설 ' + (on ? '켜짐' : '꺼짐') + '</span>';
+    }
+
+    return { load: load, unlock: unlock, narrator: narrator, face: face, on: voiceOn };
+})();
+</script>

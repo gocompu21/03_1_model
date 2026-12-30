@@ -271,6 +271,19 @@ class VideoTourTests(TestCase):
                                          'id="vtOpen"', 'id="chapter-%d"' % self.top.children.first().id)]
         self.assertEqual(spots, sorted(spots))
 
+    def test_caption_and_voice_go_to_tour(self):
+        """본문 영상의 자막과 우리말 해설이 전체 영상보기에도 나온다. 없는 영상은 그대로"""
+        body = ChapterContent.objects.get(chapter__code='7.1.10')
+        body.content = body.content.replace('<button ', (
+            '<button data-voice="[[&quot;/media/body_voice/a/00.mp3&quot;, 2.5]]" '
+            'data-cap="[[6, &quot;알 &gt; 애벌레&quot;]]" '))
+        body.save()
+        items = {i['code']: i for i in self.get('chapter_list', self.book.id).context['video_tour']['items']}
+        self.assertEqual(items['7.1.10']['cap'], [[6, '알 > 애벌레']])
+        self.assertEqual(items['7.1.10']['voice'], [['/media/body_voice/a/00.mp3', 2.5]])
+        self.assertNotIn('cap', items['7.1.2'])
+        self.assertNotIn('voice', items['7.1.2'])
+
     def test_youtube_gets_site_name(self):
         """유튜브에 사이트 이름을 알린다(아이패드 오류 153). 다른 화면은 그대로"""
         self.assertEqual(self.get('chapter_list', self.book.id)['Referrer-Policy'],
