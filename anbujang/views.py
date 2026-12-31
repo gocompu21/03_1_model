@@ -558,7 +558,7 @@ def _make_reply(message, jpeg, started):
     if "recall_talk" in calls:
         recalled = memory.recall(message, calls["recall_talk"], skip=[m.pk for m in earlier])
     left = ANSWER_WITHIN - (time.monotonic() - started)
-    background = memory.background(room, recalled)
+    background = memory.background(room, recalled, memory.around(message))
     asked_at = time.monotonic()
     try:
         answer = gemini.ask(

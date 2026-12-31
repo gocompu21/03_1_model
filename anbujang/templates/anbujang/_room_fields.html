@@ -9,6 +9,6 @@
     <label class="choice"><input type="radio" name="is_group" value="0" {% if not room.is_group %}checked{% endif %}> 1:1</label>
     <label class="choice"><input type="radio" name="is_group" value="1" {% if room.is_group %}checked{% endif %}> 단톡방</label>
     <p class="warn direct-note" {% if room.is_group %}hidden{% endif %}>이 방에서 상대가 보내는 글마다 안부장이 답하고, 그 글은 저장되고 구글로 넘어갑니다.</p>
-    <p class="warn group-note" {% if not room.is_group %}hidden{% endif %}>방 사람들에게 AI가 답하고, 부른 글이 저장되고 구글로 넘어간다는 것을 미리 알려 주세요.</p>
+    <p class="warn group-note" {% if not room.is_group %}hidden{% endif %}><strong>단톡방은 다른 분들의 글도 모두 저장됩니다.</strong> 안부장을 부르지 않은 글도 저장되고, 안부장이 답할 때 그 앞의 최근 글과 함께 구글로 넘어갑니다. AI가 답한다는 것과 함께 방 사람들에게 미리 알려 주세요.</p>
 </fieldset>
 <label class="choice"><input type="checkbox" name="reply_allowed" {% if not room or room.reply_allowed %}checked{% endif %}> 이 방에서 답장하기</label>

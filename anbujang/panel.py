@@ -104,6 +104,7 @@ def index(request):
         "server_rate": views.RATE_LIMIT,
         "history_turns": memory.KEEP,
         "max_notes": memory.MAX_NOTES,
+        "around_max": memory.AROUND,
         "remembering": Room.objects.active().filter(
             Q(memories__isnull=False) | Q(summary__text__gt="")
         ).distinct().select_related("summary").prefetch_related("memories"),
