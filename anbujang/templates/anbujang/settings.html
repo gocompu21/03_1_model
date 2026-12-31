@@ -1,0 +1,91 @@
+{% extends "anbujang/_frame.html" %}
+{% load humanize %}
+{% block title %}설정{% endblock %}
+{% block list %}
+        {% for key, name in parts.items %}
+        <div class="item plain{% if key == part %} sel{% endif %}"><a href="{% url 'anbujang_panel:settings' key %}"{% if key == part %} aria-current="true"{% endif %}><strong>{{ name }}</strong></a></div>
+        {% endfor %}
+{% endblock %}
+{% block detail %}
+        <a class="b back" href="{% url 'anbujang_panel:settings' %}">목록으로</a>
+        {% if part == 'usage' %}
+        <h2>하루 상한과 사용량</h2>
+        <form class="row limit" method="post" action="{% url 'anbujang_panel:save_limit' %}">
+            {% csrf_token %}
+            <label for="daily_limit">하루 상한 </label>
+            <span><input type="number" id="daily_limit" name="daily_limit" value="{{ quota.limit }}" min="1" max="1000" inputmode="numeric" required> 건 <button class="b main">바꾸기</button></span>
+            <div class="today">
+                <strong>오늘 <span data-quota="used">{{ quota.used }}</span>건 씀, <span data-quota="left">{{ quota.left }}</span>건 남음</strong>
+                <div class="meter"><div data-quota-bar style="width: {{ quota.percent }}%"></div></div>
+            </div>
+        </form>
+        <p class="sub">1에서 1000까지. 바로 적용됩니다. 다 쓰면 제미나이에 묻지 않고 "{{ limit_reply }}"라고 답합니다(단톡방에는 답하지 않습니다). 한국 시각 밤 12시(자정)에 다시 0건부터 셉니다. 실패한 것도 한 건으로 셉니다.</p>
+        <h3>사용량</h3>
+            <table class="usage">
+                <thead>
+                    <tr><th></th>{% for name, s in periods %}<th>{{ name }}</th>{% endfor %}</tr>
+                </thead>
+                <tbody>
+                    <tr><th scope="row"><strong>답한 것</strong><span class="sub">답을 폰에 돌려준 건수</span></th>{% for name, s in periods %}<td>{{ s.done|intcomma }}건</td>{% endfor %}</tr>
+                    <tr><th scope="row"><strong>실패</strong><span class="sub">제미나이가 답을 주지 못한 건수</span></th>{% for name, s in periods %}<td>{{ s.failed|intcomma }}건</td>{% endfor %}</tr>
+                    <tr><th scope="row"><strong>답 안 함</strong><span class="sub">단톡방에서 안부장에게 한 말이 아니라고 본 건수</span></th>{% for name, s in periods %}<td>{{ s.skipped|intcomma }}건</td>{% endfor %}</tr>
+                    <tr><th scope="row"><strong>상한 안내</strong><span class="sub">하루 상한을 넘은 건수. 1:1 방에는 "내일 다시"라고 답하고, 단톡방에는 답하지 않습니다</span></th>{% for name, s in periods %}<td>{{ s.limited|intcomma }}건</td>{% endfor %}</tr>
+                    <tr><th scope="row"><strong>보낸 토큰</strong><span class="sub">토큰은 글자 양을 재는 단위로, 요금의 기준입니다. 질문과 앞 대화의 양</span></th>{% for name, s in periods %}<td>{{ s.input_tokens|intcomma }}</td>{% endfor %}</tr>
+                    <tr><th scope="row"><strong>받은 토큰</strong><span class="sub">답과, 답을 생각하는 데 쓴 양</span></th>{% for name, s in periods %}<td>{{ s.output_tokens|intcomma }}</td>{% endfor %}</tr>
+                </tbody>
+            </table>
+        {% elif part == 'names' %}
+        <h2>대표님 방과 알림</h2>
+        <form class="row" method="post" action="{% url 'anbujang_panel:save_owner' %}">
+            {% csrf_token %}
+            <label for="owner_room">대표님 방</label>
+            <span><select id="owner_room" name="owner_room">
+                {% if owner_room and owner_room not in owner_choices %}<option disabled selected>{{ owner_room.name }} (목록에 없음)</option>{% endif %}
+                <option value="">정하지 않기</option>
+                {% for room in owner_choices %}<option value="{{ room.pk }}"{% if room.pk == owner_room.pk %} selected{% endif %}>{{ room.name }}</option>{% endfor %}
+            </select> <button class="b main">바꾸기</button></span>
+        </form>
+        <p class="sub">이 방에서만 '대표님'이라 부릅니다. 다른 1:1 방에서는 '홍길동님'처럼 이름으로 부르고, 별명이나 그림 글자라 부르기 어색하면 호칭 없이 답합니다.{% if not owner_room %} <strong>지금은 정해져 있지 않아 모두 이름으로 부릅니다.</strong>{% endif %}</p>
+        <form class="row" style="margin-top: 34px" method="post" action="{% url 'anbujang_panel:save_notify' %}">
+            {% csrf_token %}
+            <label for="notify_room">새 방 알림 받을 방</label>
+            <span><select id="notify_room" name="notify_room">
+                {% if notify_room and not notify_now %}<option disabled selected>{{ notify_room.name }} (멈춤)</option>{% endif %}
+                <option value="">받지 않기</option>
+                {% for room in notify_choices %}<option value="{{ room.pk }}"{% if room.pk == notify_room.pk %} selected{% endif %}>{{ room.name }}</option>{% endfor %}
+            </select> <button class="b main">바꾸기</button></span>
+        </form>
+        <p class="sub">{% if notify_now %}새 방이 생기면 <strong>{{ notify_now.name }}</strong> 카톡으로 알려 드립니다.{% elif notify_room %}<strong>새 방 알림이 멈춰 있습니다.</strong> 알림 받을 방 '{{ notify_room.name }}'의 답장이 꺼져 있거나 숨겨져 있습니다.{% else %}새 방 알림은 받지 않습니다.{% endif %} 켜진 1:1 방만 고를 수 있습니다.</p>
+        {% elif part == 'rules' %}
+        <h2>지금 규칙</h2>
+        <table class="rules">
+            <tbody>
+                <tr><th scope="row">답하는 방</th><td>{% for room in rooms %}<div>{{ room.name }} ({% if room.is_group %}단톡방{% else %}1:1{% endif %})</div>{% endfor %}<span class="sub">1:1 방은 그 상대의 글에 모두, 단톡방은 누가 부르든 안부장에게 한 말에만 답합니다.</span></td></tr>
+                <tr><th scope="row">기록만 하는 방</th><td>{% for room in log_rooms %}<div>{{ room.name }} ({% if room.is_group %}단톡방{% else %}1:1{% endif %})</div>{% empty %}없음{% endfor %}<span class="sub">답은 전혀 보내지 않고 올라온 글을 모두 저장만 합니다.</span></td></tr>
+                <tr><th scope="row">부르는 말</th><td>1:1 방은 없음, 단톡방은 '안부장'<span class="sub">단톡방에서는 글에 이 말이 없으면 저장만 하고, 나중에 안부장이 답할 때 최근 글로 참고합니다. 이 말이 든 글은 안부장에게 한 말인지 제미나이가 먼저 보고, 아니거나 애매하면 답하지 않습니다.</span></td></tr>
+                <tr><th scope="row">부르는 이름</th><td>{% if owner_room %}{{ owner_room.name }} 방은 '대표님'{% else %}대표님 방이 정해져 있지 않음{% endif %}<span class="sub">다른 방에서는 이름에 '님'을 붙입니다. 거기서는 대표님의 일정이나 다른 대화를 아는 것처럼 말하지 않게 합니다.</span></td></tr>
+                <tr><th scope="row">하루 상한</th><td>{{ quota.limit }}건<span class="sub">한국 시각 밤 12시 기준. 1:1 방의 "응", "고마워" 같은 짧은 글도 답하면 한 건입니다. 기출을 풀며 "3번", "다음"처럼 짧게 하신 말은 제미나이를 쓰지 않아 세지 않습니다. '하루 상한과 사용량'에서 바꿀 수 있습니다.</span></td></tr>
+                <tr><th scope="row">1분 제한</th><td>서버 {{ server_rate }}건, 폰 앱 5건<span class="sub">폰 앱이 먼저 걸립니다. 넘은 글에는 답하지 않습니다. 잇달아 보내신 글은 묶어서 한 번에 답할 수 있습니다.</span></td></tr>
+                <tr><th scope="row">앞 대화 참고</th><td>최근 {{ history_turns }}번 남짓은 그대로, 그 앞은 요약해서<span class="sub">같은 방의 대화만 봅니다. "전에 말한 ○○"처럼 옛일을 물으시면 그 방의 옛 대화를 찾아봅니다. 비밀번호나 카드번호가 든 글은 빼고 봅니다.</span></td></tr>
+                <tr><th scope="row">기억해 두기</th><td>방마다 {{ max_notes }}가지까지<span class="sub">"기억해 둬"라고 하신 말을 그 방에서만 씁니다. 비밀번호, 카드번호, 주민번호 같은 것은 기억해 두지 않습니다. 알림은 맞추지 못합니다.</span></td></tr>
+                <tr><th scope="row">기출문제</th><td>{% if quiz_rooms == "all" %}모든 방{% elif quiz_rooms == "direct" %}1:1 방{% else %}대표님 방에서만{% endif %}<span class="sub">풀던 문제는 1시간 동안 기억합니다. 그림이나 표가 있는 문제는 카톡으로 보여 드릴 수 없어 뺍니다.</span></td></tr>
+                <tr><th scope="row">studynamu 자료</th><td>한 번에 {{ material_chars|intcomma }}자까지<span class="sub">용어 사전, 기본서, 기출문제에서 맞는 글을 찾아 함께 넘깁니다. 답 끝에 "근거: 기본서 솔나방"처럼 쓴 자료를 적고, 못 찾으면 일반 지식으로 답했다고 밝힙니다. 무엇을 넘겼는지는 대화 기록에 나옵니다.</span></td></tr>
+                <tr><th scope="row">사진 보내기</th><td>링크로, {{ link_days }}일 동안{% if group_links %} (1:1과 단톡방){% else %} (1:1 방에서만){% endif %}<span class="sub">studynamu 암기 사진(해충, 병해, 수목)에서 이름이 정확히 맞는 것만 보냅니다. 없으면 없다고 답합니다. 링크를 가진 사람은 로그인 없이 볼 수 있습니다.{% if not group_links %} 단톡방에서 사진을 달라고 하면 "{{ group_photo_reply }}"라고만 답합니다.{% endif %}</span></td></tr>
+                <tr><th scope="row">늦어질 때</th><td>6초 뒤 "확인 중입니다"<span class="sub">답이 6초 안에 안 오면 폰 앱이 먼저 알리고, 답은 이어서 보냅니다.</span></td></tr>
+                <tr><th scope="row">기다리는 시간</th><td>제미나이 {{ timeout }}초<span class="sub">넘으면 실패로 적고, 카톡에는 답을 가져오지 못했다고 알립니다.</span></td></tr>
+                <tr><th scope="row">글 길이</th><td>질문 {{ max_text|intcomma }}자, 답 {{ max_reply }}자까지</td></tr>
+                <tr><th scope="row">답을 만드는 AI</th><td>{{ model }}<span class="sub">구글 제미나이의 빠른 모델입니다.</span></td></tr>
+            </tbody>
+        </table>
+        {% else %}
+        <h2>기억하는 것</h2>
+        <p class="sub">"기억해 둬"라고 하신 말과, 오래된 대화를 줄인 요약입니다. 그 방에서 답할 때만 씁니다. 지워도 대화 기록은 남습니다.</p>
+        {% for room in remembering %}
+        <h4>{{ room.name }} <span class="sub">{% if room.is_group %}단톡방{% else %}1:1{% endif %}</span></h4>
+        {% for note in room.memories.all %}{% include "anbujang/_note.html" %}{% endfor %}
+        {% if room.summary.text %}{% include "anbujang/_summary.html" with summary=room.summary %}{% endif %}
+        {% empty %}
+        <p class="none">아직 없습니다.</p>
+        {% endfor %}
+        {% endif %}
+{% endblock %}

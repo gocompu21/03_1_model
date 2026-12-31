@@ -1,0 +1,5 @@
+<details class="sum">
+    <summary>오래된 대화 요약 보기</summary>
+    <p>{{ summary.text }}</p>
+    <form method="post" action="{% url 'anbujang_panel:delete_summary' room.pk %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="b danger" aria-label="{{ room.name }} 방 요약 지우기">요약 지우기</button></form>
+</details>

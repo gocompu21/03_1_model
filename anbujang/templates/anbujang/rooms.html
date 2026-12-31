@@ -1,0 +1,258 @@
+{% extends "anbujang/_frame.html" %}
+{% block title %}{% if opened %}{{ room.name }}{% else %}방{% endif %}{% endblock %}
+{% block list %}
+        <div class="tools">
+            <input type="search" id="room-search" autocomplete="off" aria-label="방 이름 찾기" placeholder="방 이름 찾기">
+            <button type="button" class="b main" data-open="add-room">방 추가</button>
+        </div>
+        <noscript><p class="sub">방 상태 바꾸기, 수정, 추가, 이름 찾기는 자바스크립트가 켜져 있어야 됩니다.</p></noscript>
+        <p class="sub" id="room-none" role="status" hidden>그런 이름의 방이 없습니다.</p>
+
+        <h2 class="group hot">새로 발견된 방 {{ found|length }}개</h2>
+        {% if auto_count >= auto_max %}<p class="sub"><strong>자동 등록 {{ auto_max }}개가 다 차서 새 방이 더 올라오지 않습니다. 필요한 방은 직접 추가해 주세요.</strong></p>{% endif %}
+        {% if not notify_now and notify_room %}<p class="sub"><strong>새 방 알림이 멈춰 있습니다.</strong> 알림 받을 방 '{{ notify_room.name }}'의 답장이 꺼져 있거나 숨겨져 있습니다. <a href="{% url 'anbujang_panel:settings' 'names' %}">바꾸기</a></p>{% endif %}
+        {% for r in found %}
+        <div class="item{% if r.pk == room.pk %} sel{% endif %}" data-room="{{ r.name }}">
+            <a href="{% url 'anbujang_panel:room' r.pk %}"{% if r.pk == room.pk %} aria-current="true"{% endif %}><strong>{{ r.name }}</strong><span class="sub">{% if r.is_group %}단톡방{% else %}1:1{% endif %}{% if r.pk == owner_room.pk and not r.is_group %}, 대표님 방{% endif %}{% if r.last_seen_at %}, {{ r.last_seen_at|date:"n월 j일 H:i" }}{% endif %}</span></a>
+            <button type="button" class="b main" data-tell="{% url 'anbujang_panel:switch_room' r.pk %}" data-mode="1" data-name="{{ r.name }}" data-group="{{ r.is_group|yesno:'1,0' }}" aria-label="{{ r.name }} 방 답하기">답하기</button>
+            <button type="button" class="b" data-tell="{% url 'anbujang_panel:switch_room' r.pk %}" data-mode="log" data-name="{{ r.name }}" data-group="{{ r.is_group|yesno:'1,0' }}" aria-label="{{ r.name }} 방 기록만">기록만</button>
+        </div>
+        {% empty %}
+        <p class="sub">지금은 없습니다. 안부장 폰에 새 방의 카톡 알림이 오면 여기에 꺼진 채로 올라옵니다.</p>
+        {% endfor %}
+
+        {% for key, name, group in groups %}
+        {% if group or key == 'answer' %}<h2 class="group">{{ name }} {{ group|length }}</h2>{% endif %}
+        {% for r in group %}
+        <div class="item{% if key == 'off' %} off{% endif %}{% if r.pk == room.pk %} sel{% endif %}" data-room="{{ r.name }}">
+            <a href="{% url 'anbujang_panel:room' r.pk %}"{% if r.pk == room.pk %} aria-current="true"{% endif %}><strong>{{ r.name }}</strong><span class="sub">{% if r.is_group %}단톡방{% else %}1:1{% endif %}{% if r.pk == owner_room.pk and not r.is_group %}, 대표님 방{% endif %}{% if r.last_seen_at %}, {{ r.last_seen_at|date:"n월 j일 H:i" }}{% endif %}</span></a>
+            <span class="state dot {{ key }}">{{ name }}</span>
+        </div>
+        {% endfor %}
+        {% if key == 'answer' and not group %}<p class="sub">답하는 방이 없습니다. 새로 발견된 방에서 고르거나 직접 추가해 주세요.</p>{% endif %}
+        {% endfor %}
+
+        <details id="hidden-rooms"{% if room.deleted_at %} open{% endif %}>
+            <summary>숨긴 방 보기 ({{ hidden|length }})</summary>
+            {% for r in hidden %}
+        <div class="item off{% if r.pk == room.pk %} sel{% endif %}" data-room="{{ r.name }}">
+            <a href="{% url 'anbujang_panel:room' r.pk %}"{% if r.pk == room.pk %} aria-current="true"{% endif %}><strong>{{ r.name }}</strong><span class="sub">{% if r.is_group %}단톡방{% else %}1:1{% endif %}{% if r.pk == owner_room.pk and not r.is_group %}, 대표님 방{% endif %}{% if r.last_seen_at %}, {{ r.last_seen_at|date:"n월 j일 H:i" }}{% endif %}</span></a>
+            <form method="post" action="{% url 'anbujang_panel:restore_room' r.pk %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="b" aria-label="{{ r.name }} 방 되돌리기">되돌리기</button></form>
+        </div>
+            {% empty %}
+            <p class="sub" style="padding-left: 18px">숨긴 방이 없습니다.</p>
+            {% endfor %}
+        </details>
+{% endblock %}
+{% block detail %}
+        <a class="b back" href="{% url 'anbujang_panel:index' %}">목록으로</a>
+        {% if room %}
+        <h2>{{ room.name }}</h2>
+        <p class="sub">{% if room.is_group %}단톡방{% else %}1:1{% endif %}{% if room.pk == owner_room.pk and not room.is_group %}, 대표님 방{% endif %}{% if room.last_seen_at %}, 마지막 알림 {{ room.last_seen_at|date:"n월 j일 H:i" }}{% endif %}{% if room.deleted_at %} (숨긴 방){% endif %}</p>
+
+        <div class="switch">
+            <strong class="dot {{ mode }}">{% if room.deleted_at %}숨긴 방, 꺼짐{% elif mode == 'answer' %}답하기{% elif mode == 'log' %}기록만{% elif room.is_new %}새로 발견됨, 꺼짐{% else %}꺼짐{% endif %}</strong>
+            <span class="sub">{% if mode == 'off' %}글을 저장하지도, 답하지도 않습니다.{% elif mode == 'log' %}이 방에는 아무 글도 보내지 않고, 올라온 글을 모두 저장만 합니다. 구글로도 보내지 않습니다.{% elif room.is_group %}'안부장'을 불러 한 말에만 답합니다. 답하지 않은 글도 모두 저장합니다.{% else %}오는 글마다 답하고 모두 저장합니다.{% endif %} 바꾸신 것은 폰 앱에 최대 5분 뒤 반영됩니다.</span>
+            {% if room.deleted_at %}
+            <form method="post" action="{% url 'anbujang_panel:restore_room' room.pk %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="b" aria-label="{{ room.name }} 방 되돌리기">되돌리기</button></form>
+            {% else %}
+            <form class="modes" method="post" action="{% url 'anbujang_panel:switch_room' room.pk %}" role="group" aria-label="이 방의 상태 고르기">
+                {% csrf_token %}<input type="hidden" name="next" value="{% url 'anbujang_panel:room' room.pk %}">
+                {% if mode == 'answer' %}<button type="button" class="b" aria-pressed="true">답하기</button>
+                {% else %}<button type="button" class="b" data-tell="{% url 'anbujang_panel:switch_room' room.pk %}" data-mode="1" data-name="{{ room.name }}" data-group="{{ room.is_group|yesno:'1,0' }}" aria-label="{{ room.name }} 방 답하기">답하기</button>{% endif %}
+                {% if mode == 'log' %}<button type="button" class="b" aria-pressed="true">기록만</button>
+                {% elif mode == 'answer' %}<button class="b" name="on" value="log">기록만</button>
+                {% else %}<button type="button" class="b" data-tell="{% url 'anbujang_panel:switch_room' room.pk %}" data-mode="log" data-name="{{ room.name }}" data-group="{{ room.is_group|yesno:'1,0' }}" aria-label="{{ room.name }} 방 기록만">기록만</button>{% endif %}
+                {% if mode == 'off' %}<button type="button" class="b" aria-pressed="true">꺼짐</button>
+                {% else %}<button class="b" name="on" value="0">꺼짐</button>{% endif %}
+            </form>
+            {% endif %}
+        </div>
+        {% if room.is_new and not room.deleted_at %}
+        <div class="acts">
+            <form method="post" action="{% url 'anbujang_panel:delete_room' room.pk %}">{% csrf_token %}<button class="b" aria-label="{{ room.name }} 방 숨기기">숨기기</button></form>
+        </div>
+        <p class="sub" style="margin-top: 8px">쓰지 않을 방은 숨기시면 다시 올라오지 않습니다.</p>
+        {% elif not room.deleted_at %}
+        <div class="acts">
+            <button type="button" class="b" data-open="edit-{{ room.pk }}">이름·종류 수정</button>
+            <button type="button" class="b danger" data-open="delete-{{ room.pk }}">삭제</button>
+        </div>
+        {% endif %}
+
+        {% if notes or summary %}
+        <h3>기억하는 것</h3>
+        {% for note in notes %}{% include "anbujang/_note.html" %}{% endfor %}
+        {% if summary %}{% include "anbujang/_summary.html" %}{% endif %}
+        {% endif %}
+
+        <h3 id="talks">최근 대화</h3>
+        <div class="pick" role="group" aria-label="볼 글 고르기">
+            <a class="b" href="{% url 'anbujang_panel:room' room.pk %}?show=answered#talks"{% if not show_all %} aria-current="true"{% endif %}>답한 글</a>
+            <a class="b" href="{% url 'anbujang_panel:room' room.pk %}?show=all#talks"{% if show_all %} aria-current="true"{% endif %}>모든 글</a>
+        </div>
+        {% if reading and talks %}
+        <p class="sub">{% if talks.number == 1 %}맨 아래가 가장 새 글입니다. {% endif %}한 쪽에 50개까지 보입니다.</p>
+        {% include "anbujang/_talk_pager.html" %}
+        {% endif %}
+        {% for m in talks %}
+        {% if reading %}
+        {% ifchanged m.received_at|date:"Y-m-d" %}<h4 class="day">{{ m.received_at|date:"n월 j일 l" }}</h4>{% endifchanged %}
+        <article class="read">
+            <p class="who">{{ m.sender }} <a href="{% url 'anbujang_panel:message' m.pk %}?room={{ room.pk }}&amp;status=all">{{ m.received_at|date:"H:i" }}</a></p>
+            {% if m.photo_id %}{% include "anbujang/_photo.html" %}{% endif %}
+            <div class="text">{{ m.text }}</div>
+            {% if m.reply %}<div class="said answer"><span class="who">안부장</span>{{ m.reply }}</div>{% endif %}
+        </article>
+        {% else %}
+        {% if m.is_light %}
+        <p class="quiet"><a href="{% url 'anbujang_panel:message' m.pk %}?room={{ room.pk }}&amp;status=all">{{ m.received_at|date:"n월 j일 H:i" }}</a> {% if m.status == 'skipped' %}<strong>답 안 함</strong> {% endif %}{{ m.sender }}: {% if m.photo_id %}(사진) {% endif %}{{ m.text|truncatechars:80 }}</p>
+        {% else %}
+        <article class="talk">
+            <p class="sub">{{ m.received_at|date:"n월 j일 H:i" }}, {{ m.status_text }}</p>
+            {% include "anbujang/_message.html" %}
+        </article>
+        {% endif %}
+        {% endif %}
+        {% empty %}
+        <p class="none">아직 대화가 없습니다.{% if not show_all %} 답하지 않은 글은 '모든 글'에서 보입니다.{% endif %}</p>
+        {% endfor %}
+        {% if talks %}{% include "anbujang/_talk_pager.html" %}{% endif %}
+        {% else %}
+        <h2>아직 방이 없습니다</h2>
+        <p class="none">아직 대화가 없습니다. 새로 발견된 방에서 켜거나 '방 추가'로 넣어 주세요.</p>
+        {% endif %}
+{% endblock %}
+{% block dialogs %}
+    {% if room and not room.deleted_at and not room.is_new %}
+    <dialog id="edit-{{ room.pk }}" aria-labelledby="edit-title">
+        <h3 id="edit-title">방 수정</h3>
+        <form method="post" action="{% url 'anbujang_panel:edit_room' room.pk %}" class="room-form" data-mode="{{ mode }}" data-kind="{{ room.is_group|yesno:'1,0' }}">
+            {% csrf_token %}
+            {% include "anbujang/_room_fields.html" with key=room.pk %}
+            <p class="hint">이름을 바꿔도 대화 기록은 이 방에 그대로 이어집니다. 종류를 바꾸면 그 전에 나눈 대화는 답할 때 참고하지 않습니다.</p>
+            <div class="dialog-buttons">
+                <button type="button" class="b" data-close>취소</button>
+                <button type="submit" class="b main">저장</button>
+            </div>
+        </form>
+    </dialog>
+    <dialog id="delete-{{ room.pk }}" aria-labelledby="delete-title">
+        <h3 id="delete-title">'{{ room.name }}' 방을 삭제할까요?</h3>
+        <p>목록에서 빠지고 답장이 멈춥니다. <strong>대화 기록은 지워지지 않습니다.</strong> '숨긴 방 보기'에서 되돌리거나 같은 방을 다시 추가하면 기록이 이어집니다. 알림이 또 와도 저절로 올라오지 않습니다. 다만 직접 추가하고 대화가 없었던 방은 알림이 오면 '새로 발견된 방'에 꺼진 채로 다시 올라옵니다.</p>
+        <form method="post" action="{% url 'anbujang_panel:delete_room' room.pk %}" class="dialog-buttons">
+            {% csrf_token %}
+            <button type="button" class="b" data-close>취소</button>
+            <button type="submit" class="b danger">삭제</button>
+        </form>
+    </dialog>
+    {% endif %}
+    <dialog id="add-room" aria-labelledby="add-title">
+        <h3 id="add-title">방 추가</h3>
+        <form method="post" action="{% url 'anbujang_panel:add_room' %}" class="room-form">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            {% include "anbujang/_room_fields.html" with key="new" room=None %}
+            <div class="dialog-buttons">
+                <button type="button" class="b" data-close>취소</button>
+                <button type="submit" class="b main">추가</button>
+            </div>
+        </form>
+    </dialog>
+    <dialog id="tell" aria-labelledby="tell-title">
+        <h3 id="tell-title"><span id="tell-kind"></span> '<span id="tell-name"></span>'<span id="tell-ask"></span></h3>
+        <p class="warn" id="tell-direct">이 방에서 상대가 보내는 글마다 안부장이 답하고, 그 글은 저장되고 구글로 넘어갑니다.</p>
+        <p class="warn" id="tell-group"><strong>단톡방은 다른 분들의 글도 모두 저장됩니다.</strong> 안부장을 부르지 않은 글도 저장되고, 안부장이 답할 때 그 앞의 최근 글과 함께 구글로 넘어갑니다. AI가 답한다는 것과 함께 방 사람들에게 미리 알려 주세요.</p>
+        <p class="warn" id="tell-log">이 방에는 아무 글도 보내지 않습니다. <span></span></p>
+        <form method="post" class="dialog-buttons">
+            {% csrf_token %}
+            <input type="hidden" name="told" value="1">
+            <input type="hidden" name="next" value="{{ request.get_full_path }}">
+            <button type="button" class="b" data-close>취소</button>
+            <button class="b main" name="on" value="1"></button>
+        </form>
+    </dialog>
+{% endblock %}
+{% block script %}
+    <script>
+        // 답하거나 기록하기 시작할 때는 어디서 고르든 이 창에서 확인을 받는다.
+        // waiting: 확인하면 이어서 저장할 추가·수정 칸 (목록이나 자세히의 단추로 왔으면 null)
+        const tell = document.getElementById('tell');
+        let waiting = null;
+        function askTold(name, group, mode, form) {
+            waiting = form;
+            const log = mode === 'log', button = tell.querySelector('[name=on]');
+            document.getElementById('tell-kind').textContent = group ? '단톡방' : '1:1 방';
+            document.getElementById('tell-name').textContent = name;
+            document.getElementById('tell-ask').textContent = log ? '의 글을 기록만 할까요?' : '에서 답할까요?';
+            document.getElementById('tell-direct').hidden = log || group;
+            document.getElementById('tell-group').hidden = log || !group;
+            document.getElementById('tell-log').hidden = !log;
+            document.querySelector('#tell-log span').textContent = group ? '다른 분들의 글을 포함해 모두 저장합니다. 구글로는 보내지 않습니다.' : '상대가 보내는 글을 모두 저장합니다. 구글로는 보내지 않습니다.';
+            button.value = log ? 'log' : '1';
+            button.textContent = log ? '확인했습니다, 기록만' : '확인했습니다, 답하기';
+            tell.showModal();
+        }
+        document.querySelectorAll('[data-tell]').forEach(function (button) {
+            button.addEventListener('click', function () {
+                tell.querySelector('form').action = button.dataset.tell;
+                askTold(button.dataset.name, button.dataset.group === '1', button.dataset.mode, null);
+            });
+        });
+        tell.querySelector('form').addEventListener('submit', function (event) {
+            if (!waiting) return;
+            event.preventDefault();
+            waiting.elements.told.value = '1';
+            waiting.submit();
+        });
+        document.querySelectorAll('[data-open]').forEach(function (button) {
+            button.addEventListener('click', function () {
+                document.getElementById(button.dataset.open).showModal();
+            });
+        });
+        document.querySelectorAll('[data-close]').forEach(function (button) {
+            button.addEventListener('click', function () { button.closest('dialog').close(); });
+        });
+        // 고른 종류와 상태에 맞는 안내를 보인다. 단톡방을 고르면 꺼진 채로 시작한다
+        document.querySelectorAll('.room-form').forEach(function (form) {
+            const kind = form.elements.is_group, mode = form.elements.mode;
+            function notes() {
+                const reply = mode.value === 'answer', group = kind.value === '1';
+                form.querySelector('.direct-note').hidden = !reply || group;
+                form.querySelector('.group-note').hidden = !reply || !group;
+                form.querySelector('.log-note').hidden = mode.value !== 'log';
+            }
+            form.addEventListener('change', function (event) {
+                if (event.target.name === 'is_group' && kind.value === '1') mode.value = 'off';
+                notes();
+            });
+            notes();
+            form.addEventListener('submit', function (event) {
+                const was = form.dataset.kind === kind.value ? form.dataset.mode : 'off';
+                if (mode.value === 'off' || was === 'answer' || (was === 'log' && mode.value === 'log')) return;
+                event.preventDefault();
+                askTold(form.elements.name.value.trim(), kind.value === '1', mode.value, form);
+            });
+        });
+        // 이름 찾기. 방을 눌러도 찾던 말이 남아 있게 한다
+        (function () {
+            const search = document.getElementById('room-search'), hidden = document.getElementById('hidden-rooms');
+            const plain = function (t) { return t.toLowerCase().replace(/\s/g, ''); };
+            function filter() {
+                const word = plain(search.value);
+                let shown = 0;
+                document.querySelectorAll('[data-room]').forEach(function (row) {
+                    const match = plain(row.dataset.room).includes(word);
+                    row.classList.toggle('filtered', !match);
+                    if (match) shown += 1;
+                });
+                document.getElementById('room-none').hidden = !word || shown > 0;
+                if (word && hidden.querySelector('[data-room]:not(.filtered)')) hidden.open = true;
+                try { sessionStorage.setItem('anbujang:search', search.value); } catch (e) {}
+            }
+            try { search.value = sessionStorage.getItem('anbujang:search') || ''; } catch (e) {}
+            if (search.value) filter();
+            search.addEventListener('input', filter);
+        })();
+    </script>
+{% endblock %}

@@ -1,0 +1,1 @@
+{% if m.photo.file %}<a class="photo" href="{% url 'anbujang_panel:photo' m.photo.pk %}" target="_blank"><img src="{% url 'anbujang_panel:photo' m.photo.pk %}" alt="함께 보낸 사진. 누르면 크게 보입니다" loading="lazy"></a>{% else %}<span class="sub">(사진은 보관 기간이 지나 지웠습니다)</span>{% endif %}

@@ -1,0 +1,8 @@
+<div class="said"><span class="who">{{ m.sender }}</span>{% if m.photo %}{% if m.photo.file %}<a class="photo" href="{% url 'anbujang_panel:photo' m.photo.pk %}" target="_blank"><img src="{% url 'anbujang_panel:photo' m.photo.pk %}" alt="함께 보낸 사진. 누르면 크게 보입니다" loading="lazy"></a>{% else %}<span class="sub">(사진은 보관 기간이 지나 지웠습니다)</span>{% endif %}{% endif %}{{ m.text }}</div>
+{% if m.reply %}<div class="said answer"><span class="who">안부장</span>{{ m.reply }}{% if m.source_note %}
+
+{{ m.source_note }}{% endif %}</div>
+{% elif m.status == 'pending' %}<p class="none">아직 답을 만드는 중입니다.</p>
+{% elif m.status == 'failed' %}<p class="none">답을 가져오지 못했습니다.</p>
+{% else %}<p class="none">답을 보내지 않았습니다.</p>{% endif %}
+{% if m.photo_link %}<p class="sub">보낸 사진 링크: {% if m.photo_link.is_open %}<a href="{{ m.photo_link.url }}" target="_blank" rel="noopener">{{ m.photo_link.title }}</a> ({{ m.photo_link.expires_at|date:"n월 j일" }}에 닫힘){% else %}{{ m.photo_link.title }} (기간이 지나 닫힘){% endif %}</p>{% endif %}

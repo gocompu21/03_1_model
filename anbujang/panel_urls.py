@@ -6,6 +6,14 @@ app_name = "anbujang_panel"
 
 urlpatterns = [
     path("", panel.index, name="index"),
+    path("room/<int:pk>/", panel.index, name="room"),
+    path("log/", panel.log, name="log"),
+    path("log/<int:pk>/", panel.log, name="message"),
+    path("settings/", panel.settings_page, name="settings"),
+    path("settings/<slug:part>/", panel.settings_page, name="settings"),
+    path("help/", panel.help_page, name="help"),
+    path("help/<slug:part>/", panel.help_page, name="help"),
+    path("quota/", panel.quota, name="quota"),
     path("limit/", panel.save_limit, name="save_limit"),
     path("notify/", panel.save_notify, name="save_notify"),
     path("owner/", panel.save_owner, name="save_owner"),

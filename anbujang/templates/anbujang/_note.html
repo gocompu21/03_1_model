@@ -1,0 +1,4 @@
+<div class="memo">
+    <span>{{ note.text }} <span class="sub">{{ note.created_at|date:"Y-m-d H:i" }}{% if room.context_from and note.created_at < room.context_from %}, 방 종류를 바꾸기 전 것이라 쓰지 않음{% endif %}</span></span>
+    <form method="post" action="{% url 'anbujang_panel:delete_memory' note.pk %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="b danger" aria-label="기억해 둔 말 지우기: {{ note.text }}">지우기</button></form>
+</div>

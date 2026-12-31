@@ -560,7 +560,7 @@ class PanelTests(TestCase):
             with self.subTest(value):
                 r = self.client.post(f"{PANEL}limit/", {"daily_limit": value}, follow=True)
                 self.assertEqual(Setting.load().daily_limit, saved)
-                self.assertContains(r, f"하루 상한 {saved}건")
+                self.assertContains(r, f'data-quota="limit">{saved}<')
                 self.assertContains(r, "바꿨습니다" if value == str(saved) else "바꾸지 않았습니다")
 
     def test_room_switch(self):
@@ -698,11 +698,13 @@ class PanelTests(TestCase):
         self.assertContains(self.send(f"rooms/{group.pk}/edit/", name="모임", **on), "저장하지 않았습니다")
 
     def test_guide_matches_call_rule(self):
+        self.assertContains(self.client.get(PANEL + "help/privacy/"), "답을 하든 안 하든 모두 저장됩니다")
         r = self.client.get(PANEL)
         self.assertContains(r, "단톡방은 다른 분들의 글도 모두 저장됩니다")
         self.assertContains(r, "상대가 보내는 글마다 안부장이 답하고, 그 글은 저장되고 구글로 넘어갑니다")
         for old in ("새 폰 앱", "지금 폰 앱", "안부장, 소나무", "알려줘 안부장"):
             self.assertNotContains(r, old)
+            self.assertNotContains(self.client.get(PANEL + "help/call/"), old)
 
     def test_adding_found_room_by_hand(self):
         room = Room.objects.create(name="친구", is_new=True, auto_added=True)
@@ -713,24 +715,25 @@ class PanelTests(TestCase):
     def test_page(self):
         r = self.client.get(PANEL)
         self.assertContains(r, "아직 대화가 없습니다")
-        self.assertContains(r, "하루 상한 100건 · 오늘 0건 사용")
+        self.assertContains(r, 'data-quota="used">0<')
         self.assertIn("no-store", r["Cache-Control"])
         self.add(1, text="<script>x</script>", reply="답이에요", input_tokens=1200, output_tokens=34, elapsed_ms=3454)
         self.add(2, "failed", error_code="gemini_timeout")
         self.add(3, "limited", reply="안내")
         self.add(4, started_at=usage.month_start() - timedelta(days=1), input_tokens=9)
-        r = self.client.get(PANEL)
-        self.assertContains(r, "오늘 2건 사용")
-        self.assertContains(r, "98건 남음")
+        r = self.client.get(PANEL + "settings/usage/")
+        self.assertContains(r, 'data-quota="used">2<')
+        self.assertContains(r, 'data-quota="left">98<')
         self.assertContains(r, "1,200")
-        self.assertContains(r, "3.5초")
+        self.assertContains(self.client.get(f"{PANEL}log/{Message.objects.get(client_id='m1').pk}/"), "3.5초")
+        r = self.client.get(PANEL)
         self.assertNotContains(r, "<script>x")
-        r = self.client.get(PANEL + "?failed=1")
+        r = self.client.get(PANEL + "log/?status=failed")
         self.assertEqual([m.client_id for m in r.context["page"]], ["m2"])
         for i in range(10, 35):
             self.add(i)
-        self.assertEqual(len(self.client.get(PANEL + "?page=2").context["page"]), 9)
-        self.assertEqual(self.client.get(PANEL + "?page=zzz").status_code, 200)
+        self.assertEqual(len(self.client.get(PANEL + "log/?page=2").context["page"]), 9)
+        self.assertEqual(self.client.get(PANEL + "log/?page=zzz").status_code, 200)
 
     def test_menu_link(self):
         self.assertContains(self.client.get("/dashboard/"), f'href="{PANEL}"', count=2)
@@ -1069,9 +1072,9 @@ class PictureLinkTests(TestCase):
 
     def test_panel_tells_group_rule(self):
         self.client.force_login(get_user_model().objects.create_user("boss", is_staff=True))
-        self.assertContains(self.client.get("/dashboard/anbujang/"), "(1:1 방에서만)")
+        self.assertContains(self.client.get("/dashboard/anbujang/settings/rules/"), "(1:1 방에서만)")
         with override_settings(ANBUJANG_GROUP_PHOTO_LINKS=True):
-            r = self.client.get("/dashboard/anbujang/")
+            r = self.client.get("/dashboard/anbujang/settings/rules/")
         self.assertContains(r, "(1:1과 단톡방)")
         self.assertNotContains(r, "1:1 방에서만")
 
@@ -1535,7 +1538,7 @@ class OwnerRoomTests(TestCase):
                 self.assertEqual(Setting.load().owner_room, off)
         self.assertEqual(Setting.load().daily_limit, 77)
         self.client.post(PANEL + f"rooms/{off.pk}/delete/")
-        self.assertContains(self.client.get(PANEL), "꺼진방 (목록에 없음)")
+        self.assertContains(self.client.get(PANEL + "settings/names/"), "꺼진방 (목록에 없음)")
         self.client.force_login(get_user_model().objects.create_user("member", password="x"))
         self.assertEqual(self.client.post(PANEL + "owner/", {"owner_room": ""}).status_code, 302)
         self.assertEqual(Setting.load().owner_room, off)
@@ -1794,7 +1797,7 @@ class QuizTests(TestCase):
 
     def test_panel_and_history_rooms(self):
         self.client.force_login(get_user_model().objects.create_user("boss", is_staff=True))
-        self.assertContains(self.client.get(PANEL), "대표님 방에서만")
+        self.assertContains(self.client.get(PANEL + "settings/rules/"), "대표님 방에서만")
 
 
 class PickTests(PictureLinkTests):
@@ -2211,7 +2214,7 @@ class GroupCallTests(TestCase):
     def test_panel(self):
         self.post()
         self.client.force_login(get_user_model().objects.create_user("boss", password="x", is_staff=True))
-        self.assertContains(self.client.get("/dashboard/anbujang/"), "부른 것이 아니라 답 안 함")
+        self.assertContains(self.client.get(f"/dashboard/anbujang/log/{Message.objects.latest('pk').pk}/"), "부른 것이 아니라 답 안 함")
 
 
 @override_settings(ANBUJANG_KEY=KEY, ANBUJANG_MODEL="fake-model", ANBUJANG_ROUTER_MODEL="fake-lite")
@@ -2285,7 +2288,7 @@ class LogTests(TestCase):
                        self.item(2, room=FRIEND, sender="딴사람", is_group=False)])
         self.assertEqual((r.json()["saved"], r.json()["rejected"]), (1, ["m2"]))
         self.client.force_login(get_user_model().objects.create_user("boss", password="x", is_staff=True))
-        self.assertContains(self.client.get("/dashboard/anbujang/"), "기록만 함")
+        self.assertContains(self.client.get(f"/dashboard/anbujang/log/{Message.objects.latest('pk').pk}/"), "기록만 함")
 
     def ask_group(self, text="안부장 이거 맞아?", calls=None, sent_at=1798727000123, n=900):
         self.decide.return_value = router.Decision(calls or {"talk": {}}, 1, 7, 3)

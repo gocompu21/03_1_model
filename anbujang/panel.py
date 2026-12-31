@@ -1,4 +1,10 @@
-"""관리 화면 /dashboard/anbujang/ (관리자 전용)."""
+"""관리 화면 /dashboard/anbujang/ (관리자 전용).
+
+왼쪽 메뉴, 가운데 목록, 오른쪽 자세히. 고른 것마다 주소가 따로 있어 새로 고침해도
+그대로이고, 폰에서는 목록과 자세히가 한 번에 하나씩 보인다(opened).
+"""
+
+from urllib.parse import urlencode
 
 from django import forms
 from django.conf import settings
@@ -6,10 +12,12 @@ from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db.models import Q
-from django.http import FileResponse, Http404
+from django.db.models import Exists, OuterRef, Q
+from django.http import FileResponse, Http404, HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
@@ -17,6 +25,31 @@ from . import gemini, library, memory, usage, views
 from .models import LINK_DAYS, Memory, Message, Photo, Room, Setting, Summary
 
 PAGE_SIZE = 20
+NEARLY_FULL = 80  # 하루 상한의 몇 %부터 얼마 안 남았다고 알릴지
+# 방을 열면 보이는 최근 대화: 답한 글, 모든 글, 기록만 하는 방의 글(시간 차례로 읽는다)
+ROOM_TALKS, ROOM_TALKS_ALL, ROOM_TALKS_READ = 10, 30, 50
+
+# 방의 상태 셋
+REPLY, LOG, OFF = "answer", "log", "off"
+MODES = {REPLY: "답하기", LOG: "기록만", OFF: "꺼짐"}
+
+# 답한 글(답하려던 글도). 그 밖의 상태는 답하지 않고 적어만 둔 글이라, 처음에는 감추고
+# '모든 글'에서 한 줄로 가볍게 보인다
+ANSWERED = [Message.Status.DONE, Message.Status.PENDING, Message.Status.FAILED, Message.Status.LIMITED]
+
+SETTING_PARTS = {
+    "usage": "하루 상한과 사용량",
+    "names": "대표님 방과 알림",
+    "rules": "지금 규칙",
+    "memory": "기억하는 것",
+}
+HELP_PARTS = {
+    "call": "부르는 법",
+    "pause": "잠깐 멈추는 법",
+    "check": "답이 안 올 때 차례로 볼 것",
+    "privacy": "저장되는 것과 구글로 가는 것",
+    "mistake": "답이 틀릴 수도 있습니다",
+}
 
 
 class LimitForm(forms.ModelForm):
@@ -59,60 +92,223 @@ class RoomForm(forms.Form):
     is_group = forms.TypedChoiceField(
         choices=[("0", "1:1"), ("1", "단톡방")], coerce=lambda v: v == "1"
     )
-    mode = forms.ChoiceField(choices=[("answer", "답하기"), ("log", "기록만"), ("off", "꺼짐")])
+    mode = forms.ChoiceField(choices=list(MODES.items()))
+
+
+def _quota(setting):
+    """오늘 쓴 건수. 폰의 글을 받을 때 상한을 보는 것과 같은 수를 쓴다."""
+    limit, used = setting.daily_limit, usage.used_today().count()
+    if used >= limit:
+        note = f"하루 상한 {limit}건을 다 써서 오늘은 더 답하지 않습니다."
+    elif used * 100 >= limit * NEARLY_FULL:
+        note = f"얼마 안 남음: 오늘 {used}건 써서 {limit - used}건 남았습니다."
+    else:
+        note = ""
+    return {
+        "limit": limit,
+        "used": used,
+        "left": max(limit - used, 0),
+        "percent": min(used * 100 // limit, 100),
+        "note": note and f"{note} 밤 12시(자정)에 다시 0건부터 셉니다.",
+    }
 
 
 @login_required
 @staff_member_required
 @never_cache
-def index(request):
+def quota(request):
+    """열어 둔 화면이 오늘 쓴 건수만 새로 고칠 때 부른다."""
+    return JsonResponse(_quota(Setting.load()))
+
+
+def _frame(section, **more):
+    """모든 구역이 함께 쓰는 값: 옆 메뉴의 새 방 수와 오늘 쓴 건수, 켜기 안내."""
     setting = Setting.load()
-    limit = setting.daily_limit
-    used = usage.used_today().count()
-
-    rows = Message.objects.select_related("room", "photo", "photo_link")
-    failed_only = request.GET.get("failed") == "1"
-    if failed_only:
-        rows = rows.filter(status=Message.Status.FAILED)
-
-    return render(request, "anbujang/panel.html", {
-        "limit": limit,
-        "notify_room": setting.notify_room,
-        "notify_now": setting.notify_now,
-        "notify_choices": notify_choices(),
+    return {
+        "section": section,
+        "setting": setting,
         "owner_room": setting.owner_room,
-        "owner_choices": owner_choices(),
-        "used": used,
-        "left": max(limit - used, 0),
-        "limit_reply": views.LIMIT_REPLY,
-        "rooms": Room.objects.active().filter(is_new=False),
+        "quota": _quota(setting),
+        "found_count": Room.objects.active().filter(is_new=True).count(),
+        **more,
+    }
+
+
+def _needs_told(room, mode, is_group):
+    """안내를 확인해야 하나: 답하지 않던 방에서 답하게 하거나, 답하는 방의 종류를 바꿀 때."""
+    already_on = room is not None and room.mode == REPLY and room.is_group == is_group
+    return mode == REPLY and not already_on
+
+
+def _light(page):
+    """그 쪽의 글마다 한 줄로 보일지 정한다."""
+    for message in page:
+        message.is_light = message.status not in ANSWERED
+    return page
+
+
+def _messages():
+    return Message.objects.select_related("room", "photo", "photo_link")
+
+
+def _back(request, name, *args):
+    """바꾼 뒤 보던 자리로. 이 관리 화면 밖의 주소는 따르지 않는다."""
+    url = request.POST.get("next", "")
+    if url.startswith(reverse("anbujang_panel:index")) and url_has_allowed_host_and_scheme(url, None):
+        return HttpResponseRedirect(url)
+    return redirect(f"anbujang_panel:{name}", *args)
+
+
+@login_required
+@staff_member_required
+@never_cache
+def index(request, pk=None):
+    """방. pk 가 없으면 넓은 화면의 오른쪽에 대표님 방(없으면 첫 방)을 보인다."""
+    frame = _frame("rooms", opened=pk is not None)
+    setting = frame["setting"]
+    rooms = Room.objects.active().filter(is_new=False)
+    if pk is not None:
+        room = get_object_or_404(Room, pk=pk)
+    else:
+        room = min(rooms, key=lambda r: (r.pk != setting.owner_room_id, not r.reply_allowed), default=None)
+    mode = room.mode if room else OFF
+    # 기록만 하는 방은 답한 글이 없으니 모든 글로 연다
+    show_all = request.GET.get("show", "all" if mode == LOG else "") == "all"
+    reading = show_all and mode == LOG
+    talks = _messages().filter(room=room)
+    if not show_all:
+        talks = talks.filter(status__in=ANSWERED)
+    size = ROOM_TALKS_READ if reading else ROOM_TALKS_ALL if show_all else ROOM_TALKS
+    talks = _light(Paginator(talks, size).get_page(request.GET.get("page"))) if room else []
+    if reading:
+        talks.object_list = list(talks.object_list)[::-1]  # 쪽 안에서는 옛 글부터 읽어 내려간다
+    return render(request, "anbujang/rooms.html", {
+        **frame,
+        "room": room,
+        "talks": talks,
+        "mode": mode,
+        "reading": reading,
+        "show_all": show_all,
+        "notes": room.memories.all() if room else [],
+        "summary": Summary.objects.filter(room=room).exclude(text="").first() if room else None,
+        "rooms": rooms,
+        "groups": [(key, name, [r for r in rooms if r.mode == key]) for key, name in MODES.items()],
         "found": Room.objects.active().filter(is_new=True).order_by("-last_seen_at", "name"),
         "hidden": Room.objects.hidden().order_by("-deleted_at"),
         "auto_count": Room.objects.filter(auto_added=True).count(),
         "auto_max": views.MAX_AUTO_ROOMS,
-        "periods": [
-            ("오늘", usage.summary(usage.today_start())),
-            ("이번 달", usage.summary(usage.month_start())),
-        ],
-        "page": Paginator(rows, PAGE_SIZE).get_page(request.GET.get("page")),
-        "failed_only": failed_only,
-        "material_chars": library.MAX_TOTAL,
-        "link_days": LINK_DAYS,
-        "group_links": settings.ANBUJANG_GROUP_PHOTO_LINKS,
-        "group_photo_reply": views.GROUP_PHOTO_REPLY,
-        "quiz_rooms": settings.ANBUJANG_QUIZ_ROOMS,
-        "server_rate": views.RATE_LIMIT,
-        "history_turns": memory.KEEP,
-        "max_notes": memory.MAX_NOTES,
-        "around_max": memory.AROUND,
-        "remembering": Room.objects.active().filter(
-            Q(memories__isnull=False) | Q(summary__text__gt="")
-        ).distinct().select_related("summary").prefetch_related("memories"),
-        "max_text": views.MAX_TEXT_LENGTH,
-        "max_reply": gemini.MAX_REPLY_LENGTH,
-        "model": settings.ANBUJANG_MODEL,
-        "timeout": settings.ANBUJANG_TIMEOUT,
+        "notify_room": setting.notify_room,
+        "notify_now": setting.notify_now,
     })
+
+
+@login_required
+@staff_member_required
+@never_cache
+def log(request, pk=None):
+    """대화 기록. 찾기와 쪽 나누기는 서버에서 하고 한 쪽만 읽는다."""
+    rows = _messages()
+    query = {}
+    word = request.GET.get("q", "").replace("\0", "").strip()[:100]
+    if word:
+        query["q"] = word
+        rows = rows.filter(
+            Q(text__icontains=word) | Q(reply__icontains=word)
+            | Q(sender__icontains=word) | Q(room__name__icontains=word)
+        )
+    talked = Room.objects.filter(Exists(Message.objects.filter(room=OuterRef("pk"))))
+    room = next((r for r in talked if str(r.pk) == request.GET.get("room")), None)
+    if room:
+        query["room"] = room.pk
+        rows = rows.filter(room=room)
+    status = request.GET.get("status")
+    if status == "all":
+        query["status"] = status
+    elif status in Message.Status.values:
+        query["status"] = status
+        rows = rows.filter(status=status)
+    else:
+        rows = rows.filter(status__in=ANSWERED)
+    page = _light(Paginator(rows, PAGE_SIZE).get_page(request.GET.get("page")))
+    chosen = get_object_or_404(_messages(), pk=pk) if pk is not None else next(iter(page), None)
+    return render(request, "anbujang/log.html", {
+        **_frame("log", opened=pk is not None),
+        "page": page,
+        "m": chosen,
+        "word": word,
+        "chosen_room": room,
+        "talked": talked,
+        "status": query.get("status"),
+        "statuses": Message.Status.choices,
+        "query": urlencode(query),
+        "here_query": urlencode({**query, **({"page": page.number} if page.number > 1 else {})}),
+    })
+
+
+@login_required
+@staff_member_required
+@never_cache
+def settings_page(request, part=None):
+    if part is not None and part not in SETTING_PARTS:
+        raise Http404
+    frame = _frame("settings", opened=part is not None, part=part or "usage", parts=SETTING_PARTS)
+    setting, part = frame["setting"], frame["part"]
+    if part == "usage":
+        frame.update(
+            limit_reply=views.LIMIT_REPLY,
+            periods=[
+                ("오늘", usage.summary(usage.today_start())),
+                ("이번 달", usage.summary(usage.month_start())),
+            ],
+        )
+    elif part == "names":
+        frame.update(
+            owner_choices=owner_choices(),
+            notify_room=setting.notify_room,
+            notify_now=setting.notify_now,
+            notify_choices=notify_choices(),
+        )
+    elif part == "rules":
+        frame.update(
+            rooms=Room.objects.active().filter(is_new=False, reply_allowed=True),
+            log_rooms=Room.objects.active().filter(is_new=False, reply_allowed=False, log_only=True),
+            material_chars=library.MAX_TOTAL,
+            link_days=LINK_DAYS,
+            group_links=settings.ANBUJANG_GROUP_PHOTO_LINKS,
+            group_photo_reply=views.GROUP_PHOTO_REPLY,
+            quiz_rooms=settings.ANBUJANG_QUIZ_ROOMS,
+            server_rate=views.RATE_LIMIT,
+            history_turns=memory.KEEP,
+            max_notes=memory.MAX_NOTES,
+            max_text=views.MAX_TEXT_LENGTH,
+            max_reply=gemini.MAX_REPLY_LENGTH,
+            model=settings.ANBUJANG_MODEL,
+            timeout=settings.ANBUJANG_TIMEOUT,
+        )
+    else:
+        frame["remembering"] = Room.objects.active().filter(
+            Q(memories__isnull=False) | Q(summary__text__gt="")
+        ).distinct().select_related("summary").prefetch_related("memories")
+    return render(request, "anbujang/settings.html", frame)
+
+
+@login_required
+@staff_member_required
+@never_cache
+def help_page(request, part=None):
+    if part is not None and part not in HELP_PARTS:
+        raise Http404
+    return render(request, "anbujang/help.html", _frame(
+        "help",
+        opened=part is not None,
+        part=part or "call",
+        parts=HELP_PARTS,
+        link_days=LINK_DAYS,
+        group_links=settings.ANBUJANG_GROUP_PHOTO_LINKS,
+        quiz_rooms=settings.ANBUJANG_QUIZ_ROOMS,
+        history_turns=memory.KEEP,
+        around_max=memory.AROUND,
+    ))
 
 
 @login_required
@@ -138,7 +334,7 @@ def save_limit(request):
         messages.success(request, f"하루 상한을 {form.instance.daily_limit}건으로 바꿨습니다.")
     else:
         messages.error(request, "바꾸지 않았습니다. 하루 상한은 1에서 1000 사이의 숫자로 적어 주세요.")
-    return redirect("anbujang_panel:index")
+    return _back(request, "settings", "usage")
 
 
 @login_required
@@ -156,7 +352,7 @@ def save_notify(request):
             request,
             f"새 방이 생기면 '{room.name}' 카톡으로 알려 드립니다." if room else "새 방 알림을 받지 않습니다.",
         )
-    return redirect("anbujang_panel:index")
+    return _back(request, "settings", "names")
 
 
 @login_required
@@ -175,7 +371,7 @@ def save_owner(request):
             f"'{room.name}' 방에서만 '대표님'이라 부릅니다." if room
             else "대표님 방을 비웠습니다. 모든 방에서 이름으로 부릅니다.",
         )
-    return redirect("anbujang_panel:index")
+    return _back(request, "settings", "names")
 
 
 @login_required
@@ -183,21 +379,20 @@ def save_owner(request):
 @require_POST
 def switch_room(request, pk):
     room = get_object_or_404(Room.objects.active(), pk=pk)
-    on = request.POST.get("on")
-    # on: 1 답하기, log 기록만, 0 끄기
-    if on == "1" and not room.reply_allowed and not _told(request):
+    mode = {"1": REPLY, "log": LOG, "0": OFF}.get(request.POST.get("on"))
+    if mode and _needs_told(room, mode, room.is_group) and not _told(request):
         messages.error(request, "켜지 않았습니다. 방은 안내를 확인한 뒤에 켤 수 있습니다.")
-    elif on in ("0", "1", "log"):
-        room.mode = {"0": "off", "1": "answer", "log": "log"}[on]
-        if room.mode != "off":
+    elif mode:
+        room.mode = mode
+        if mode != OFF:
             room.is_new = False
         room.save(update_fields=["reply_allowed", "log_only", "is_new"])
-        if room.mode == "log":
-            messages.success(request, f"'{room.name}' 방은 답하지 않고 기록만 합니다.")
-        else:
-            state = "켰습니다" if room.reply_allowed else "껐습니다"
-            messages.success(request, f"'{room.name}' 방의 답장을 {state}.")
-    return redirect("anbujang_panel:index")
+        messages.success(request, {
+            REPLY: f"'{room.name}' 방에서 답합니다.",
+            LOG: f"'{room.name}' 방은 답하지 않고 기록만 합니다.",
+            OFF: f"'{room.name}' 방을 껐습니다.",
+        }[mode])
+    return _back(request, "room", pk)
 
 
 @login_required
@@ -206,7 +401,7 @@ def switch_room(request, pk):
 def add_room(request):
     data = _room_data(request)
     if data is None:
-        return redirect("anbujang_panel:index")
+        return _back(request, "index")
     room = Room.objects.named(data["name"], data["is_group"])
     created = room is None
     if created:
@@ -215,7 +410,7 @@ def add_room(request):
         )
     if not created and room.deleted_at is None and not room.is_new:
         messages.error(request, f"추가하지 않았습니다. '{room.name}' 방은 이미 목록에 있습니다.")
-        return redirect("anbujang_panel:index")
+        return redirect("anbujang_panel:room", room.pk)
     # 숨겼거나 새로 발견된 같은 방이면 그 줄을 그대로 써서 기록을 잇는다
     again = not created and room.messages.exists()
     room.deleted_at = None
@@ -224,7 +419,7 @@ def add_room(request):
     room.save()
     note = " 전에 나눈 대화 기록이 이어집니다." if again else ""
     messages.success(request, f"'{room.name}' 방을 추가했습니다.{note}")
-    return redirect("anbujang_panel:index")
+    return redirect("anbujang_panel:room", room.pk)
 
 
 @login_required
@@ -234,7 +429,7 @@ def edit_room(request, pk):
     room = get_object_or_404(Room.objects.active(), pk=pk)
     data = _room_data(request, room)
     if data is None:
-        return redirect("anbujang_panel:index")
+        return _back(request, "room", pk)
     other = Room.objects.exclude(pk=room.pk).named(data["name"], data["is_group"])
     if other:
         messages.error(
@@ -242,7 +437,7 @@ def edit_room(request, pk):
             f"고치지 않았습니다. '{other.name}' 방이 이미 있습니다. "
             "새로 발견된 방과 숨긴 방도 확인해 주세요.",
         )
-        return redirect("anbujang_panel:index")
+        return _back(request, "room", pk)
     if room.is_group != data["is_group"]:
         room.context_from = timezone.now()
         Summary.objects.filter(room=room).delete()
@@ -253,7 +448,7 @@ def edit_room(request, pk):
     room.mode = data["mode"]
     room.save()
     messages.success(request, f"'{room.name}' 방을 고쳤습니다.")
-    return redirect("anbujang_panel:index")
+    return _back(request, "room", pk)
 
 
 @login_required
@@ -262,10 +457,10 @@ def edit_room(request, pk):
 def delete_room(request, pk):
     room = get_object_or_404(Room.objects.active(), pk=pk)
     room.deleted_at = timezone.now()
-    room.mode = "off"
+    room.mode = OFF
     room.save(update_fields=["deleted_at", "reply_allowed", "log_only"])
     messages.success(request, f"'{room.name}' 방을 숨겼습니다. '숨긴 방 보기'에서 되돌릴 수 있습니다.")
-    return redirect("anbujang_panel:index")
+    return _back(request, "room", pk)
 
 
 @login_required
@@ -274,10 +469,10 @@ def delete_room(request, pk):
 def restore_room(request, pk):
     room = get_object_or_404(Room.objects.hidden(), pk=pk)
     room.deleted_at = None
-    room.mode = "off"
+    room.mode = OFF
     room.save(update_fields=["deleted_at", "reply_allowed", "log_only"])
-    messages.success(request, f"'{room.name}' 방을 되돌렸습니다. 답장은 꺼져 있습니다.")
-    return redirect("anbujang_panel:index")
+    messages.success(request, f"'{room.name}' 방을 되돌렸습니다. 꺼져 있습니다.")
+    return _back(request, "room", pk)
 
 
 @login_required
@@ -286,7 +481,7 @@ def restore_room(request, pk):
 def delete_memory(request, pk):
     get_object_or_404(Memory, pk=pk).delete()
     messages.success(request, "기억해 둔 말을 지웠습니다. 대화 기록은 그대로 있습니다.")
-    return redirect("anbujang_panel:index")
+    return _back(request, "settings", "memory")
 
 
 @login_required
@@ -296,7 +491,7 @@ def delete_summary(request, pk):
     # 어디까지 요약했는지는 남긴다. 지운 이야기를 다시 요약하지 않게
     Summary.objects.filter(room=get_object_or_404(Room, pk=pk)).update(text="", started_at=None)
     messages.success(request, "요약을 지웠습니다. 대화 기록은 그대로 있습니다.")
-    return redirect("anbujang_panel:index")
+    return _back(request, "settings", "memory")
 
 
 def _told(request):
@@ -308,11 +503,7 @@ def _room_data(request, room=None):
     form = RoomForm(request.POST)
     if form.is_valid():
         data = form.cleaned_data
-        # 종류를 바꾸면 답하는 규칙이 달라지므로 켜져 있던 방도 다시 묻는다
-        already_on = (
-            room is not None and room.reply_allowed and room.is_group == data["is_group"]
-        )
-        if data["mode"] == "answer" and not already_on and not _told(request):
+        if _needs_told(room, data["mode"], data["is_group"]) and not _told(request):
             messages.error(request, "저장하지 않았습니다. 방은 안내를 확인한 뒤에 켤 수 있습니다.")
             return None
         return data
