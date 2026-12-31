@@ -219,8 +219,8 @@
 
                 <h3>4. 저장되는 것과 구글로 가는 것</h3>
                 <ul>
-                    <li><strong>이 서버에 저장:</strong> 방 이름, 보낸 사람, 글과 그 답, 시각, 사용량. <strong>켜진 방에 올라온 글은 1:1 방이든 단톡방이든, 답을 하든 안 하든 모두 저장됩니다.</strong> 단톡방은 다른 분들의 글도 모두 저장됩니다. 저절로 지워지지 않습니다.</li>
-                    <li><strong>구글 제미나이로 보냄:</strong> 1:1 방에서 온 글은 모두, 단톡방은 '안부장'이 든 글만 보냅니다. 그 글과, 같은 방에서 바로 앞에 주고받은 글과 답 {{ history_turns }}번까지, 그리고 studynamu에서 찾은 관련 글(용어 사전, 기본서, 기출문제). 회원 정보와 회원의 질문 기록은 찾지도 넘기지도 않습니다. 방 이름은 보내지 않습니다. 보낸 사람 이름은 대표님 방에서는 보내지 않습니다. 그 밖의 1:1 방에서는 이름을 부르려고(그림 글자나 숫자가 든 이름은 빼고), 단톡방에서는 누구 글인지 알 수 있게 함께 보냅니다.</li>
+                    <li><strong>이 서버에 저장:</strong> 방 이름, 보낸 사람, 글과 그 답, 시각, 사용량. <strong>켜진 방과 '기록만'인 방에 올라온 글은 1:1 방이든 단톡방이든, 답을 하든 안 하든 모두 저장됩니다.</strong> 단톡방은 다른 분들의 글도 모두 저장됩니다. 저절로 지워지지 않습니다.</li>
+                    <li><strong>구글 제미나이로 보냄:</strong> 켜진 1:1 방에서 온 글은 모두, 켜진 단톡방은 '안부장'이 든 글만 보냅니다. '기록만'인 방의 글은 보내지 않습니다. 그 글과, 같은 방에서 바로 앞에 주고받은 글과 답 {{ history_turns }}번까지, 그리고 studynamu에서 찾은 관련 글(용어 사전, 기본서, 기출문제). 회원 정보와 회원의 질문 기록은 찾지도 넘기지도 않습니다. 방 이름은 보내지 않습니다. 보낸 사람 이름은 대표님 방에서는 보내지 않습니다. 그 밖의 1:1 방에서는 이름을 부르려고(그림 글자나 숫자가 든 이름은 빼고), 단톡방에서는 누구 글인지 알 수 있게 함께 보냅니다.</li>
                     <li>켜진 방에서 답할 글과 함께 온 <strong>사진</strong>도 이 서버에 저장되고 구글 제미나이로 넘어갑니다. 찍은 곳 같은 숨은 정보는 지우고 저장하며, 관리자만 이 화면에서 볼 수 있습니다. 지금은 저절로 지워지지 않습니다.</li>
                     <li><strong>사진 링크:</strong> 링크 페이지에는 studynamu 사진과 이름, 짧은 설명만 나옵니다. 보내 주신 사진이나 나눈 대화는 나오지 않습니다.</li>
                     <li><strong>카톡 알림이 온 방의 이름(1:1은 친구 이름)</strong>과 종류, 마지막 알림 시각도 이 서버에 저장됩니다. 꺼진 방의 글 내용은 저장하지도 구글로 보내지도 않습니다.</li>
@@ -244,7 +244,7 @@
 
         <section class="card">
             <h2>방별 답장</h2>
-            <p class="hint">켜져 있는 방에서만 답합니다. 꺼진 방의 글은 저장하지도, 답하지도 않습니다.</p>
+            <p class="hint"><strong>켜짐</strong>은 답하고 저장합니다. <strong>기록만</strong>은 저장만 하고, '안부장'을 불러도 답하지 않으며 구글로도 보내지 않습니다. <strong>꺼짐</strong>은 저장하지도, 답하지도 않습니다.</p>
             <p class="warn">켜진 <strong>1:1 방</strong>은 상대가 보내는 글마다 답합니다. <strong>단톡방</strong>은 '안부장'을 불러 한 말에만 답합니다. <strong>켜진 방에 올라온 글은 답하지 않은 것도 모두 저장됩니다.</strong> 바꾸신 것은 폰 앱에 최대 5분 뒤 반영됩니다.</p>
             <div class="field">
                 <label for="room-search">방 이름 찾기</label>
@@ -260,14 +260,18 @@
                         <strong>{{ room.name }}</strong>
                         <span class="kind">{% if room.is_group %}단톡방{% else %}1:1{% endif %}</span>
                         {% if room.pk == owner_room.pk and not room.is_group %}<span class="kind">대표님 방</span>{% endif %}
-                        {% if room.reply_allowed %}<span class="badge on">켜짐</span>{% else %}<span class="badge off">꺼짐</span>{% endif %}
+                        {% if room.reply_allowed %}<span class="badge on">켜짐</span>{% elif room.log_only %}<span class="badge off">기록만</span>{% else %}<span class="badge off">꺼짐</span>{% endif %}
                     </span>
                     <span class="room-buttons">
                         <form method="post" action="{% url 'anbujang_panel:switch_room' room.pk %}">
                             {% csrf_token %}
-                            {% if room.reply_allowed %}
-                            <button class="plain" name="on" value="0" aria-label="{{ room.name }} 방 답장 끄기">끄기</button>
-                            {% else %}
+                            {% if room.mode != "off" %}
+                            <button class="plain" name="on" value="0" aria-label="{{ room.name }} 방 끄기">끄기</button>
+                            {% endif %}
+                            {% if room.mode != "log" %}
+                            <button class="plain" name="on" value="log" aria-label="{{ room.name }} 방 기록만 하기">기록만</button>
+                            {% endif %}
+                            {% if room.mode != "answer" %}
                             <button type="button" data-tell="{% url 'anbujang_panel:switch_room' room.pk %}" data-name="{{ room.name }}" data-group="{{ room.is_group|yesno:'1,0' }}" aria-label="{{ room.name }} 방 답장 켜기">켜기</button>
                             {% endif %}
                         </form>
@@ -354,6 +358,7 @@
                     <form class="room-buttons" method="post" action="{% url 'anbujang_panel:switch_room' room.pk %}">
                         {% csrf_token %}
                         <button type="button" data-tell="{% url 'anbujang_panel:switch_room' room.pk %}" data-name="{{ room.name }}" data-group="{{ room.is_group|yesno:'1,0' }}" aria-label="{{ room.name }} 방 답장 켜기">켜기</button>
+                        <button class="plain" name="on" value="log" aria-label="{{ room.name }} 방 기록만 하기">기록만</button>
                         <button class="plain" formaction="{% url 'anbujang_panel:delete_room' room.pk %}" aria-label="{{ room.name }} 방 숨기기">숨기기</button>
                     </form>
                 </div>
@@ -438,7 +443,7 @@
                 document.querySelectorAll('.room-form').forEach(function (form) {
                     form.addEventListener('submit', function (event) {
                         const kind = form.elements.is_group.value;
-                        const turningOn = form.elements.reply_allowed.checked && form.dataset.alreadyOn !== kind;
+                        const turningOn = form.elements.mode.value === 'answer' && form.dataset.alreadyOn !== kind;
                         if (!turningOn) return;
                         event.preventDefault();
                         askTold(form.elements.name.value.trim(), kind === '1', form);
@@ -448,7 +453,7 @@
                             const group = form.elements.is_group.value === '1';
                             form.querySelector('.group-note').hidden = !group;
                             form.querySelector('.direct-note').hidden = group;
-                            if (group) form.elements.reply_allowed.checked = false;
+                            if (group && form.elements.mode.value === 'answer') form.elements.mode.value = 'off';
                         });
                     });
                 });
