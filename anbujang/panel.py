@@ -7,6 +7,7 @@ from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
@@ -20,6 +21,14 @@ class LimitForm(forms.ModelForm):
     class Meta:
         model = Setting
         fields = ["daily_limit"]
+
+
+class RoomForm(forms.Form):
+    name = forms.CharField(max_length=100)
+    is_group = forms.TypedChoiceField(
+        choices=[("0", "1:1"), ("1", "단톡방")], coerce=lambda v: v == "1"
+    )
+    reply_allowed = forms.BooleanField(required=False)
 
 
 @login_required
@@ -39,7 +48,11 @@ def index(request):
         "used": used,
         "left": max(limit - used, 0),
         "limit_reply": views.LIMIT_REPLY,
-        "rooms": Room.objects.all(),
+        "rooms": Room.objects.active().filter(is_new=False),
+        "found": Room.objects.active().filter(is_new=True).order_by("-last_seen_at", "name"),
+        "hidden": Room.objects.hidden().order_by("-deleted_at"),
+        "auto_count": Room.objects.filter(auto_added=True).count(),
+        "auto_max": views.MAX_AUTO_ROOMS,
         "periods": [
             ("오늘", usage.summary(usage.today_start())),
             ("이번 달", usage.summary(usage.month_start())),
@@ -72,11 +85,98 @@ def save_limit(request):
 @staff_member_required
 @require_POST
 def switch_room(request, pk):
-    room = get_object_or_404(Room, pk=pk)
+    room = get_object_or_404(Room.objects.active(), pk=pk)
     on = request.POST.get("on")
-    if on in ("0", "1"):
+    if on == "1" and room.is_group and request.POST.get("told") != "1":
+        messages.error(request, "켜지 않았습니다. 단톡방은 안내를 확인한 뒤에 켤 수 있습니다.")
+    elif on in ("0", "1"):
         room.reply_allowed = on == "1"
-        room.save(update_fields=["reply_allowed"])
+        if room.reply_allowed:
+            room.is_new = False
+        room.save(update_fields=["reply_allowed", "is_new"])
         state = "켰습니다" if room.reply_allowed else "껐습니다"
         messages.success(request, f"'{room.name}' 방의 답장을 {state}.")
     return redirect("anbujang_panel:index")
+
+
+@login_required
+@staff_member_required
+@require_POST
+def add_room(request):
+    data = _room_data(request)
+    if data is None:
+        return redirect("anbujang_panel:index")
+    room, created = Room.objects.get_or_create(
+        name=data["name"], is_group=data["is_group"]
+    )
+    if not created and room.deleted_at is None and not room.is_new:
+        messages.error(request, f"추가하지 않았습니다. '{room.name}' 방은 이미 목록에 있습니다.")
+        return redirect("anbujang_panel:index")
+    # 숨겼거나 새로 발견된 같은 방이면 그 줄을 그대로 써서 기록을 잇는다
+    again = not created and room.messages.exists()
+    room.deleted_at = None
+    room.is_new = False
+    room.reply_allowed = data["reply_allowed"]
+    room.save()
+    note = " 전에 나눈 대화 기록이 이어집니다." if again else ""
+    messages.success(request, f"'{room.name}' 방을 추가했습니다.{note}")
+    return redirect("anbujang_panel:index")
+
+
+@login_required
+@staff_member_required
+@require_POST
+def edit_room(request, pk):
+    room = get_object_or_404(Room.objects.active(), pk=pk)
+    data = _room_data(request)
+    if data is None:
+        return redirect("anbujang_panel:index")
+    other = Room.objects.filter(name=data["name"], is_group=data["is_group"]).first()
+    if other and other.pk != room.pk:
+        messages.error(
+            request,
+            f"고치지 않았습니다. '{other.name}' 방이 이미 있습니다. "
+            "새로 발견된 방과 숨긴 방도 확인해 주세요.",
+        )
+        return redirect("anbujang_panel:index")
+    if room.is_group != data["is_group"]:
+        room.context_from = timezone.now()
+    room.name = data["name"]
+    room.is_group = data["is_group"]
+    room.is_new = False
+    room.reply_allowed = data["reply_allowed"]
+    room.save()
+    messages.success(request, f"'{room.name}' 방을 고쳤습니다.")
+    return redirect("anbujang_panel:index")
+
+
+@login_required
+@staff_member_required
+@require_POST
+def delete_room(request, pk):
+    room = get_object_or_404(Room.objects.active(), pk=pk)
+    room.deleted_at = timezone.now()
+    room.reply_allowed = False
+    room.save(update_fields=["deleted_at", "reply_allowed"])
+    messages.success(request, f"'{room.name}' 방을 숨겼습니다. '숨긴 방 보기'에서 되돌릴 수 있습니다.")
+    return redirect("anbujang_panel:index")
+
+
+@login_required
+@staff_member_required
+@require_POST
+def restore_room(request, pk):
+    room = get_object_or_404(Room.objects.hidden(), pk=pk)
+    room.deleted_at = None
+    room.reply_allowed = False
+    room.save(update_fields=["deleted_at", "reply_allowed"])
+    messages.success(request, f"'{room.name}' 방을 되돌렸습니다. 답장은 꺼져 있습니다.")
+    return redirect("anbujang_panel:index")
+
+
+def _room_data(request):
+    form = RoomForm(request.POST)
+    if form.is_valid():
+        return form.cleaned_data
+    messages.error(request, "저장하지 않았습니다. 방 이름(100자까지)과 종류를 확인해 주세요.")
+    return None

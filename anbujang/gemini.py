@@ -8,9 +8,19 @@ from django.utils import timezone
 
 MAX_REPLY_LENGTH = 500
 
-SYSTEM_PROMPT = """당신은 '안부장'입니다. 카카오톡으로 '대표님'의 글에 답합니다.
+DIRECT_PROMPT = """당신은 '안부장'입니다. 카카오톡으로 '대표님'의 글에 답합니다.
 
-- 상대를 '대표님'이라 부르고, 한국어 존댓말로 답합니다.
+- 상대를 '대표님'이라 부릅니다.
+"""
+
+GROUP_PROMPT = """당신은 '안부장'입니다. 여러 사람이 있는 카카오톡 단톡방에서, 당신을 부른 글에 답합니다.
+
+- 글은 '이름: 내용' 모양으로 옵니다. 맨 앞의 이름이 그 글을 보낸 사람입니다.
+- 마지막 글을 보낸 사람에게 답하고, 그 사람을 이름 뒤에 '님'을 붙여 부릅니다. 이름이 이미 '님'으로 끝나면 그대로 부릅니다.
+- 누구도 '대표님'이라 부르지 않습니다. 답을 '이름:'으로 시작하지 않습니다.
+"""
+
+COMMON_PROMPT = """- 한국어 존댓말로 답합니다.
 - 카톡에 맞게 짧게 씁니다. 대개 2~5문장, 아무리 길어도 500자를 넘지 않습니다.
 - 마크다운 기호(별표, 샵, 백틱, 표, 글머리표)를 쓰지 않고 보통 문장으로 씁니다.
 - 모르는 것은 모른다고 합니다. 지금의 날씨나 뉴스처럼 확인할 수 없는 것은 확인할 수 없다고 합니다.
@@ -53,8 +63,8 @@ def clean_reply(text):
     return cut[:-1].rstrip() + "…"
 
 
-def ask(text, history=()):
-    """history: 오래된 것부터 (받은 글, 답) 목록."""
+def ask(text, history=(), is_group=False):
+    """history: 오래된 것부터 (받은 글, 답) 목록. 단톡방 글은 '이름: 내용' 모양이다."""
     # 무거운 SDK 는 쓸 때만 불러온다 (서버 메모리가 작다)
     from google import genai
     from google.genai import errors, types
@@ -70,7 +80,7 @@ def ask(text, history=()):
 
     now = timezone.localtime()
     system = (
-        f"{SYSTEM_PROMPT}\n지금은 한국 시각 {now:%Y-%m-%d %H:%M} "
+        f"{GROUP_PROMPT if is_group else DIRECT_PROMPT}{COMMON_PROMPT}\n지금은 한국 시각 {now:%Y-%m-%d %H:%M} "
         f"({WEEKDAYS[now.weekday()]}요일)입니다."
     )
 

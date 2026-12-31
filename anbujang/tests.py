@@ -79,7 +79,7 @@ class MessagesApiTests(TestCase):
     def test_success(self):
         depth = len(connection.savepoint_ids)
 
-        def fake(text, history):
+        def fake(text, history, is_group):
             # 답을 만들 때 이미 저장되어 있고, 트랜잭션을 잡고 있지 않다
             self.assertEqual(Message.objects.get().status, "pending")
             self.assertEqual(len(connection.savepoint_ids), depth)
@@ -173,6 +173,50 @@ class MessagesApiTests(TestCase):
             self.assertEqual(usage.today_start(), datetime(2026, 12, 31, 15, tzinfo=tz.utc))
             self.assertEqual(usage.month_start(), datetime(2026, 12, 31, 15, tzinfo=tz.utc))
 
+    def seen(self, rooms, key=KEY):
+        return self.client.post("/api/anbujang/rooms/seen/", json.dumps({"rooms": rooms}),
+                                content_type="application/json", headers={"X-Anbujang-Key": key})
+
+    def test_seen_rooms_arrive_switched_off(self):
+        off = Room.objects.create(name="꺼진방", is_group=True)
+        hidden = Room.objects.create(name="숨긴방", is_group=True, deleted_at=timezone.now())
+        r = self.seen([
+            {"name": "모임방", "is_group": True, "enabled": True, "reply_allowed": True, "text": "비밀"},
+            {"name": "모임방", "is_group": True},
+            {"name": FRIEND, "is_group": False, "enabled": False},
+            {"name": "꺼진방", "is_group": True, "enabled": True},
+            {"name": "숨긴방", "is_group": True},
+            {"name": "가" * 101, "is_group": True},
+        ])
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["rooms"], [
+            {"name": FRIEND, "is_group": False, "enabled": True},
+            {"name": "꺼진방", "is_group": True, "enabled": False},
+            {"name": "모임방", "is_group": True, "enabled": False},
+        ])
+        new = Room.objects.get(name="모임방")
+        self.assertEqual((new.is_new, new.auto_added, new.reply_allowed), (True, True, False))
+        for room in (self.room, off, hidden):
+            room.refresh_from_db()
+            self.assertIsNotNone(room.last_seen_at)
+            self.assertFalse(room.is_new)
+        self.assertIsNotNone(hidden.deleted_at)
+        self.assertNotIn("비밀", str(list(Room.objects.values())))
+        self.assertError(self.post(room="모임방", is_group=True), 403, "room_not_allowed")
+        self.assertNothingSaved()
+
+    def test_seen_rooms_limits(self):
+        many = [{"name": f"방{i}", "is_group": True} for i in range(320)]
+        self.assertError(self.seen(many[:51]), 400, "invalid_rooms")
+        for i in range(0, 320, 50):
+            self.assertEqual(self.seen(many[i:i + 50]).status_code, 200)
+        self.assertEqual(Room.objects.filter(auto_added=True).count(), 300)
+        self.assertEqual(self.seen([{"name": "가" * 100, "is_group": True}] * 50).status_code, 200)
+        for bad in (None, {}, ["x"], [{"name": "x"}], [{"name": "x", "is_group": 1}]):
+            self.assertError(self.seen(bad), 400, "invalid_rooms")
+        self.assertError(self.seen([], key="wrong"), 401, "unauthorized")
+        self.assertEqual(self.client.get("/api/anbujang/rooms/seen/").status_code, 405)
+
     def test_bad_requests(self):
         for raw in ("{", "[]", b"\xff\xfe", ""):
             with self.subTest(raw=raw):
@@ -198,7 +242,45 @@ class MessagesApiTests(TestCase):
         self.add(8, "failed")
         self.post()
         self.assertEqual(self.ask.call_args.args,
-                         ("안녕", [(f"질문{i}", f"답{i}") for i in range(2, 8)]))
+                         ("안녕", [(f"질문{i}", f"답{i}") for i in range(2, 8)], False))
+
+    def test_group_room(self):
+        group = Room.objects.create(name="모임방", is_group=True, reply_allowed=True)
+        self.add(1)  # 1:1 방의 대화는 단톡방에 넘어가지 않는다
+        self.add(2, room=group, sender="이 영희")
+        kw = {"room": "모임방", "sender": "박철수", "is_group": True}
+        self.assertEqual(self.post(**kw).status_code, 200)
+        self.assertEqual(self.ask.call_args.args,
+                         ("박철수: 안녕", [("이 영희: 질문2", "답2")], True))
+        self.assertEqual(Message.objects.get(client_id="c1").sender, "박철수")
+        # 같은 이름이라도 종류가 다르면 다른 방이다
+        self.assertError(self.post(client_id="c2", room="모임방", sender="모임방"), 403, "room_not_allowed")
+        self.assertError(self.post(client_id="c3", is_group=True), 403, "room_not_allowed")
+
+    def test_changing_kind_cuts_old_context(self):
+        self.add(1)
+        Room.objects.filter(pk=self.room.pk).update(is_group=True, context_from=timezone.now())
+        self.post(sender="박철수", is_group=True)
+        self.assertEqual(self.ask.call_args.args, ("박철수: 안녕", [], True))
+
+    def test_deleted_room_is_refused(self):
+        Room.objects.filter(pk=self.room.pk).update(deleted_at=timezone.now())
+        self.assertError(self.post(), 403, "room_not_allowed")
+        self.assertNothingSaved()
+
+    def test_rooms_list_for_app(self):
+        Room.objects.create(name="모임방", is_group=True)
+        Room.objects.create(name="지운방", reply_allowed=True, deleted_at=timezone.now())
+        url = "/api/anbujang/rooms/"
+        self.assertError(self.client.get(url), 401, "unauthorized")
+        self.assertError(self.client.get(url, headers={"X-Anbujang-Key": "wrong"}), 401, "unauthorized")
+        r = self.client.get(url, headers={"X-Anbujang-Key": KEY})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json(), {"ok": True, "rooms": [
+            {"name": FRIEND, "is_group": False, "enabled": True},
+            {"name": "모임방", "is_group": True, "enabled": False},
+        ]})
+        self.assertEqual(self.client.post(url, headers={"X-Anbujang-Key": KEY}).status_code, 405)
 
     def test_unexpected_error_is_plain(self):
         with patch("anbujang.views._receive", side_effect=RuntimeError("secret")):
@@ -240,32 +322,38 @@ class PanelTests(TestCase):
 
     def test_only_staff(self):
         self.add(1, text="비밀 글")
-        urls = [PANEL, f"{PANEL}limit/", f"{PANEL}rooms/{self.room.pk}/"]
+        urls = [PANEL, f"{PANEL}limit/", f"{PANEL}rooms/{self.room.pk}/", f"{PANEL}rooms/add/",
+                f"{PANEL}rooms/{self.room.pk}/edit/", f"{PANEL}rooms/{self.room.pk}/delete/",
+                f"{PANEL}rooms/{self.room.pk}/restore/"]
         plain = Client()
         plain.force_login(self.plain)
         for who, c in (("비로그인", Client()), ("일반 회원", plain)):
             for url in urls:
                 for call in (c.get, c.post):
                     with self.subTest(who=who, url=url, method=call.__name__):
-                        r = call(url, {"daily_limit": 7, "on": "0"})
+                        r = call(url, {"daily_limit": 7, "on": "0", "name": "침입", "is_group": "0"})
                         self.assertEqual(r.status_code, 302)
                         self.assertIn("login", r.url)
                         self.assertNotIn("비밀 글", r.content.decode())
-        self.room.refresh_from_db()
-        self.assertTrue(self.room.reply_allowed)
+        self.assertUntouched()
+
+    def assertUntouched(self):
         self.assertEqual(Setting.load().daily_limit, 100)
+        self.assertEqual(list(Room.objects.values_list("name", "reply_allowed", "deleted_at")),
+                         [(FRIEND, True, None)])
 
     def test_changes_need_post_and_csrf(self):
-        self.assertEqual(self.client.get(f"{PANEL}limit/").status_code, 405)
-        self.assertEqual(self.client.get(f"{PANEL}rooms/{self.room.pk}/").status_code, 405)
+        for path in ("limit/", "rooms/add/", *(f"rooms/{self.room.pk}/{x}" for x in ("", "edit/", "delete/", "restore/"))):
+            self.assertEqual(self.client.get(PANEL + path).status_code, 405)
         c = Client(enforce_csrf_checks=True)
         c.force_login(self.staff)
         # 이 사이트는 CSRF 실패를 403 이 아니라 되돌리기로 처리한다(config/csrf_views.py)
         c.post(f"{PANEL}limit/", {"daily_limit": 7})
         c.post(f"{PANEL}rooms/{self.room.pk}/", {"on": "0"})
-        self.room.refresh_from_db()
-        self.assertTrue(self.room.reply_allowed)
-        self.assertEqual(Setting.load().daily_limit, 100)
+        c.post(f"{PANEL}rooms/{self.room.pk}/delete/")
+        c.post(f"{PANEL}rooms/{self.room.pk}/edit/", {"name": "침입", "is_group": "0"})
+        c.post(f"{PANEL}rooms/add/", {"name": "침입", "is_group": "0"})
+        self.assertUntouched()
 
     def test_limit(self):
         for value, saved in (("1", 1), ("1000", 1000), ("0", 1000), ("1001", 1000),
@@ -283,6 +371,94 @@ class PanelTests(TestCase):
             self.room.refresh_from_db()
             self.assertEqual(self.room.reply_allowed, expected)
         self.assertEqual(self.client.post(f"{PANEL}rooms/999/", {"on": "1"}).status_code, 404)
+
+    def send(self, path, **data):
+        return self.client.post(PANEL + path, data, follow=True)
+
+    def test_add_room(self):
+        r = self.send("rooms/add/", name="  모임 방 ", is_group="1")
+        self.assertContains(r, "'모임 방' 방을 추가했습니다".replace("'", "&#x27;"))
+        room = Room.objects.get(name="모임 방")
+        self.assertEqual((room.is_group, room.reply_allowed), (True, False))
+        self.assertContains(self.send("rooms/add/", name="모임 방", is_group="1"), "이미 목록에 있습니다")
+        self.send("rooms/add/", name="모임 방", is_group="0", reply_allowed="on")  # 종류가 다르면 된다
+        self.assertEqual(Room.objects.count(), 3)
+        for bad in ({"name": "", "is_group": "0"}, {"name": "가" * 101, "is_group": "0"},
+                    {"name": "x", "is_group": "2"}, {"name": "x"}):
+            self.assertContains(self.send("rooms/add/", **bad), "저장하지 않았습니다")
+        self.assertEqual(Room.objects.count(), 3)
+
+    def test_edit_room_keeps_messages(self):
+        m = self.add(1)
+        path = f"rooms/{self.room.pk}/edit/"
+        self.send(path, name="새이름", is_group="0", reply_allowed="on")
+        m.refresh_from_db()
+        self.assertEqual((m.room.name, m.room.reply_allowed, m.room.context_from), ("새이름", True, None))
+        self.send(path, name="새이름", is_group="1")
+        self.room.refresh_from_db()
+        self.assertTrue(self.room.is_group)
+        self.assertFalse(self.room.reply_allowed)
+        self.assertIsNotNone(self.room.context_from)
+        Room.objects.create(name="다른방", is_group=True)
+        Room.objects.create(name="지운방", is_group=True, deleted_at=timezone.now())
+        self.assertContains(self.send(path, name="다른방", is_group="1"), "방이 이미 있습니다")
+        self.assertContains(self.send(path, name="지운방", is_group="1"), "숨긴 방도 확인해")
+        self.room.refresh_from_db()
+        self.assertEqual(self.room.name, "새이름")
+
+    def test_delete_and_add_again_keeps_messages(self):
+        m = self.add(1)
+        r = self.send(f"rooms/{self.room.pk}/delete/")
+        self.assertContains(r, "질문1")
+        self.assertContains(r, "(숨긴 방)")
+        self.assertNotContains(r, f'id="edit-{self.room.pk}"')
+        self.room.refresh_from_db()
+        self.assertIsNotNone(self.room.deleted_at)
+        self.assertFalse(self.room.reply_allowed)
+        for x in ("", "edit/", "delete/"):  # 지운 방은 켤 수 없다
+            self.assertEqual(self.send(f"rooms/{self.room.pk}/{x}", on="1").status_code, 404)
+        r = self.send("rooms/add/", name=FRIEND, is_group="0", reply_allowed="on")
+        self.assertContains(r, "기록이 이어집니다")
+        m.refresh_from_db()
+        self.assertEqual((m.room_id, m.room.deleted_at, m.room.reply_allowed), (self.room.pk, None, True))
+        self.assertEqual(Room.objects.count(), 1)
+
+    def test_found_room(self):
+        group = Room.objects.create(name="모임방", is_group=True, is_new=True, auto_added=True)
+        friend = Room.objects.create(name="친구", is_new=True, auto_added=True)
+        r = self.client.get(PANEL)
+        self.assertEqual([x.name for x in r.context["rooms"]], [FRIEND])
+        self.assertEqual({x.name for x in r.context["found"]}, {"모임방", "친구"})
+        # 단톡방은 안내를 확인해야 켜진다
+        self.assertContains(self.send(f"rooms/{group.pk}/", on="1"), "켜지 않았습니다")
+        group.refresh_from_db()
+        self.assertEqual((group.reply_allowed, group.is_new), (False, True))
+        self.send(f"rooms/{group.pk}/", on="1", told="1")
+        self.send(f"rooms/{friend.pk}/", on="1")
+        for room in (group, friend):
+            room.refresh_from_db()
+            self.assertEqual((room.reply_allowed, room.is_new), (True, False))
+        # 끄면 새로 발견된 방으로 돌아가지 않고 답하는 방 목록에 꺼진 채 남는다
+        r = self.send(f"rooms/{friend.pk}/", on="0")
+        self.assertIn(friend, r.context["rooms"])
+
+    def test_hide_and_restore(self):
+        room = Room.objects.create(name="친구", is_new=True, auto_added=True)
+        r = self.send(f"rooms/{room.pk}/delete/")
+        self.assertEqual((list(r.context["found"]), list(r.context["hidden"])), ([], [room]))
+        self.assertEqual(self.send(f"rooms/{room.pk}/", on="1").status_code, 404)
+        r = self.send(f"rooms/{room.pk}/restore/")
+        self.assertEqual((list(r.context["found"]), list(r.context["hidden"])), ([room], []))
+        self.send(f"rooms/{self.room.pk}/delete/")
+        self.send(f"rooms/{self.room.pk}/restore/")
+        self.room.refresh_from_db()
+        self.assertEqual((self.room.deleted_at, self.room.reply_allowed), (None, False))
+
+    def test_adding_found_room_by_hand(self):
+        room = Room.objects.create(name="친구", is_new=True, auto_added=True)
+        r = self.send("rooms/add/", name="친구", is_group="0", reply_allowed="on")
+        self.assertIn(room, r.context["rooms"])
+        self.assertTrue(r.context["rooms"].get(pk=room.pk).reply_allowed)
 
     def test_page(self):
         r = self.client.get(PANEL)
@@ -320,6 +496,18 @@ class GeminiTests(TestCase):
         self.assertLessEqual(len(long), 500)
         self.assertTrue(long.endswith("."))
         self.assertEqual(len(gemini.clean_reply("가" * 900)), 500)
+
+    def test_group_prompt_does_not_say_daepyonim(self):
+        from types import SimpleNamespace
+        reply = SimpleNamespace(text="네.", usage_metadata=None)
+        with patch("google.genai.models.Models.generate_content", return_value=reply) as call:
+            gemini.ask("안녕")
+            direct = call.call_args.kwargs["config"].system_instruction
+            gemini.ask("박철수: 안녕", is_group=True)
+            group = call.call_args.kwargs["config"].system_instruction
+        self.assertIn("상대를 '대표님'이라 부릅니다", direct)
+        self.assertIn("누구도 '대표님'이라 부르지 않습니다", group)
+        self.assertNotIn("상대를 '대표님'", group)
 
     def test_sdk_errors_become_codes(self):
         import httpx

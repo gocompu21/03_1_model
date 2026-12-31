@@ -73,9 +73,37 @@
         .guide ul, .guide ol { padding-left: 24px; }
         .guide li { margin-bottom: 4px; }
 
-        .room { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; }
-        .room + .room { border-top: 1px solid #e6efe9; }
+        .warn { background: #fff6e5; border-left: 4px solid #e0a020; color: #5c420c; padding: 10px 14px; border-radius: 6px; margin: 12px 0; }
+        .room { padding: 12px 0; border-top: 1px solid #e6efe9; }
+        .room-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
         .room strong { font-size: 1.05rem; }
+        .kind { color: #5c6b63; margin: 0 4px; }
+        .room-buttons { display: flex; gap: 8px; }
+        button.danger { background: #c53030; border-color: #c53030; }
+        button.danger:hover { background: #9b2c2c; }
+        button.plain.danger { background: white; color: #b32626; border-color: #e3b1b1; }
+        button.plain.danger:hover { background: #fdf3f3; }
+        button.add { margin-top: 8px; }
+        .list-title { color: #1b4332; font-size: 1.05rem; margin: 24px 0 6px; }
+        .scroll { max-height: 440px; overflow-y: auto; border: 1px solid #cfe3d7; border-radius: 8px; padding: 0 12px; margin-top: 8px; }
+        .scroll .room:first-child { border-top: 0; }
+        .filtered { display: none; }
+        .hidden-rooms { margin-top: 16px; }
+        .hidden-rooms summary { cursor: pointer; color: #2d6a4f; font-weight: 600; padding: 10px 0; }
+
+        dialog {
+            margin: auto; width: min(480px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto;
+            border: 0; border-radius: 12px; padding: 24px; color: #333; box-shadow: 0 10px 40px rgba(0,0,0,0.3);
+        }
+        dialog::backdrop { background: rgba(0,0,0,0.45); }
+        dialog h3 { color: #1b4332; font-size: 1.15rem; margin-bottom: 14px; }
+        .dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+        .field { margin-bottom: 16px; }
+        .field > label:not(.choice), .field legend { display: block; font-weight: 600; color: #1b4332; margin-bottom: 4px; }
+        fieldset { border: 0; }
+        .field input[type=text] { width: 100%; min-height: 44px; padding: 8px 12px; font: inherit; font-size: 1.05rem; border: 2px solid #b7d8c4; border-radius: 8px; }
+        .choice { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-right: 20px; cursor: pointer; }
+        .choice input { width: 20px; height: 20px; accent-color: #2d6a4f; }
 
         .badge { font-size: 0.85rem; font-weight: 600; padding: 2px 10px; border-radius: 10px; white-space: nowrap; }
         .badge.on { background: #d8f3dc; color: #1b4332; }
@@ -155,7 +183,7 @@
                 <h3>2. 잠깐 멈추는 법</h3>
                 <ul>
                     <li><strong>조용히 멈추기:</strong> 안부장 폰의 '안부장 알림답장' 앱에서 자동 답장 스위치를 끕니다. 글이 서버로 오지 않고 답도 가지 않습니다.</li>
-                    <li><strong>이 화면에서 멈추기:</strong> 아래 '방별 답장'에서 끕니다. 글을 저장하지 않고 제미나이에도 묻지 않습니다. 다만 앱이 켜져 있으면 "지금은 답을 가져오지 못했습니다"라는 안내가 카톡으로 갑니다.</li>
+                    <li><strong>이 화면에서 멈추기:</strong> 아래 '방별 답장'에서 끕니다. 글을 저장하지 않고 제미나이에도 묻지 않습니다. 다만 지금 폰 앱은 자동 답장이 켜져 있으면 "지금은 답을 가져오지 못했습니다"라는 안내를 카톡으로 보냅니다.</li>
                 </ul>
 
                 <h3>3. 답이 안 올 때 차례로 볼 것</h3>
@@ -171,8 +199,8 @@
                 <h3>4. 저장되는 것과 구글로 가는 것</h3>
                 <ul>
                     <li><strong>이 서버에 저장:</strong> 방 이름, 보낸 사람, '안부장'을 부른 글과 그 답, 시각, 사용량. 저절로 지워지지 않습니다.</li>
-                    <li><strong>구글 제미나이로 보냄:</strong> 그 글과, 같은 방에서 바로 앞에 주고받은 글과 답 {{ history_turns }}번까지. 방 이름과 보낸 사람 이름은 따로 보내지 않습니다.</li>
-                    <li>'안부장'을 부르지 않은 글은 서버로 오지 않습니다.</li>
+                    <li><strong>구글 제미나이로 보냄:</strong> 그 글과, 같은 방에서 바로 앞에 주고받은 글과 답 {{ history_turns }}번까지. 방 이름은 보내지 않습니다. 보낸 사람 이름은 1:1 방에서는 보내지 않고, 단톡방에서는 누구 글인지 알 수 있게 함께 보냅니다.</li>
+                    <li>새 폰 앱부터는 <strong>카톡 알림이 온 방의 이름(1:1은 친구 이름)</strong>과 종류, 마지막 알림 시각도 이 서버에 저장됩니다. 글 내용은 켠 방에서 '안부장'을 부른 것만 저장됩니다.</li>
                     <li>비밀번호나 계좌번호 같은 것은 적지 말아 주세요.</li>
                 </ul>
 
@@ -193,23 +221,170 @@
 
         <section class="card">
             <h2>방별 답장</h2>
-            <p class="hint">켜면 그 방의 글에 답합니다. 끄면 저장도 답도 하지 않고, 폰 앱이 "지금은 답을 가져오지 못했습니다"라고 알립니다.</p>
+            <p class="hint">켜져 있는 방에서만 답합니다. 꺼진 방의 글은 저장하지도, 답하지도 않습니다.</p>
+            <p class="warn"><strong>새 폰 앱이 들어가기 전까지는</strong> 지금처럼 정해 둔 1:1 방 한 곳에서만 답하고, 새 방이 저절로 올라오지 않습니다. 새 앱부터는 이 목록이 폰 앱에 최대 5분 뒤 반영됩니다.</p>
+            <div class="field">
+                <label for="room-search">방 이름 찾기</label>
+                <input type="text" id="room-search" autocomplete="off" placeholder="이름 일부를 적어 주세요">
+                <p class="hint" id="room-none" role="status" hidden>그런 이름의 방이 없습니다.</p>
+            </div>
+
+            <h3 class="list-title">답하는 방</h3>
             {% for room in rooms %}
-            <form class="room" method="post" action="{% url 'anbujang_panel:switch_room' room.pk %}">
-                {% csrf_token %}
-                <span>
-                    <strong>{{ room.name }}</strong>
-                    {% if room.reply_allowed %}<span class="badge on">켜짐</span>{% else %}<span class="badge off">꺼짐</span>{% endif %}
-                </span>
-                {% if room.reply_allowed %}
-                <button class="plain" name="on" value="0" aria-label="{{ room.name }} 방 답장 끄기">끄기</button>
-                {% else %}
-                <button name="on" value="1" aria-label="{{ room.name }} 방 답장 켜기">켜기</button>
-                {% endif %}
-            </form>
+            <div class="room" data-room="{{ room.name }}">
+                <div class="room-line">
+                    <span>
+                        <strong>{{ room.name }}</strong>
+                        <span class="kind">{% if room.is_group %}단톡방{% else %}1:1{% endif %}</span>
+                        {% if room.reply_allowed %}<span class="badge on">켜짐</span>{% else %}<span class="badge off">꺼짐</span>{% endif %}
+                    </span>
+                    <span class="room-buttons">
+                        <form method="post" action="{% url 'anbujang_panel:switch_room' room.pk %}">
+                            {% csrf_token %}
+                            {% if room.reply_allowed %}
+                            <button class="plain" name="on" value="0" aria-label="{{ room.name }} 방 답장 끄기">끄기</button>
+                            {% elif room.is_group %}
+                            <button type="button" data-tell="{% url 'anbujang_panel:switch_room' room.pk %}" data-name="{{ room.name }}" aria-label="{{ room.name }} 방 답장 켜기">켜기</button>
+                            {% else %}
+                            <button name="on" value="1" aria-label="{{ room.name }} 방 답장 켜기">켜기</button>
+                            {% endif %}
+                        </form>
+                        <button type="button" class="plain" data-open="edit-{{ room.pk }}" aria-label="{{ room.name }} 방 수정">수정</button>
+                        <button type="button" class="plain danger" data-open="delete-{{ room.pk }}" aria-label="{{ room.name }} 방 삭제">삭제</button>
+                    </span>
+                </div>
+            </div>
+
+            <dialog id="edit-{{ room.pk }}" aria-labelledby="edit-title-{{ room.pk }}">
+                <h3 id="edit-title-{{ room.pk }}">방 수정</h3>
+                <form method="post" action="{% url 'anbujang_panel:edit_room' room.pk %}" class="room-form">
+                    {% csrf_token %}
+                    {% include "anbujang/_room_fields.html" with key=room.pk %}
+                    <p class="hint">이름을 바꿔도 대화 기록은 이 방에 그대로 이어집니다. 종류를 바꾸면 그 전에 나눈 대화는 답할 때 참고하지 않습니다.</p>
+                    <div class="dialog-buttons">
+                        <button type="button" class="plain" data-close>취소</button>
+                        <button type="submit">저장</button>
+                    </div>
+                </form>
+            </dialog>
+
+            <dialog id="delete-{{ room.pk }}" aria-labelledby="delete-title-{{ room.pk }}">
+                <h3 id="delete-title-{{ room.pk }}">'{{ room.name }}' 방을 삭제할까요?</h3>
+                <p>목록에서 빠지고 답장이 멈춥니다. <strong>대화 기록은 지워지지 않습니다.</strong> '숨긴 방 보기'에서 되돌리거나 같은 방을 다시 추가하면 기록이 이어집니다. 알림이 또 와도 저절로 올라오지 않습니다.</p>
+                <form method="post" action="{% url 'anbujang_panel:delete_room' room.pk %}" class="dialog-buttons">
+                    {% csrf_token %}
+                    <button type="button" class="plain" data-close>취소</button>
+                    <button type="submit" class="danger">삭제</button>
+                </form>
+            </dialog>
             {% empty %}
-            <p>아직 방이 없습니다.</p>
+            <p class="room">아직 없습니다. 새로 발견된 방에서 켜거나 직접 추가해 주세요.</p>
             {% endfor %}
+
+            <button type="button" class="add" data-open="add-room">+ 방 직접 추가</button>
+            <dialog id="add-room" aria-labelledby="add-title">
+                <h3 id="add-title">방 추가</h3>
+                <form method="post" action="{% url 'anbujang_panel:add_room' %}" class="room-form">
+                    {% csrf_token %}
+                    {% include "anbujang/_room_fields.html" with key="new" room=None %}
+                    <div class="dialog-buttons">
+                        <button type="button" class="plain" data-close>취소</button>
+                        <button type="submit">추가</button>
+                    </div>
+                </form>
+            </dialog>
+
+            <h3 class="list-title">새로 발견된 방 (꺼짐) {{ found|length }}개</h3>
+            <p class="hint">안부장 폰에 카톡 알림이 온 방입니다. 켜시기 전에는 답하지 않습니다. 쓰지 않을 방은 숨기시면 다시 올라오지 않습니다. 방이 많으면 상자 안을 밀어 내려 보세요.{% if auto_count >= auto_max %} <strong>자동 등록 {{ auto_max }}개가 다 차서 새 방이 더 올라오지 않습니다. 필요한 방은 직접 추가해 주세요.</strong>{% endif %}</p>
+            <div class="scroll">
+                {% for room in found %}
+                <div class="room room-line" data-room="{{ room.name }}">
+                    <span>
+                        <strong>{{ room.name }}</strong>
+                        <span class="kind">{% if room.is_group %}단톡방{% else %}1:1{% endif %}</span>
+                        <span class="hint">마지막 알림 {{ room.last_seen_at|date:"m-d H:i" }}</span>
+                    </span>
+                    <form class="room-buttons" method="post" action="{% url 'anbujang_panel:switch_room' room.pk %}">
+                        {% csrf_token %}
+                        {% if room.is_group %}
+                        <button type="button" data-tell="{% url 'anbujang_panel:switch_room' room.pk %}" data-name="{{ room.name }}" aria-label="{{ room.name }} 방 답장 켜기">켜기</button>
+                        {% else %}
+                        <button name="on" value="1" aria-label="{{ room.name }} 방 답장 켜기">켜기</button>
+                        {% endif %}
+                        <button class="plain" formaction="{% url 'anbujang_panel:delete_room' room.pk %}" aria-label="{{ room.name }} 방 숨기기">숨기기</button>
+                    </form>
+                </div>
+                {% empty %}
+                <p class="room">새로 발견된 방이 없습니다.</p>
+                {% endfor %}
+            </div>
+
+            <details class="hidden-rooms" id="hidden-rooms">
+                <summary>숨긴 방 보기 ({{ hidden|length }})</summary>
+                <div class="scroll">
+                    {% for room in hidden %}
+                    <form class="room room-line" data-room="{{ room.name }}" method="post" action="{% url 'anbujang_panel:restore_room' room.pk %}">
+                        {% csrf_token %}
+                        <span><strong>{{ room.name }}</strong> <span class="kind">{% if room.is_group %}단톡방{% else %}1:1{% endif %}</span></span>
+                        <button class="plain" aria-label="{{ room.name }} 방 되돌리기">되돌리기</button>
+                    </form>
+                    {% empty %}
+                    <p class="room">숨긴 방이 없습니다.</p>
+                    {% endfor %}
+                </div>
+            </details>
+
+            <dialog id="tell" aria-labelledby="tell-title">
+                <h3 id="tell-title">단톡방 '<span id="tell-name"></span>'에서 답할까요?</h3>
+                <p class="warn">방 사람들에게 AI가 답하고, 부른 글이 저장되고 구글로 넘어간다는 것을 미리 알려 주세요.</p>
+                <form method="post" class="dialog-buttons">
+                    {% csrf_token %}
+                    <input type="hidden" name="told" value="1">
+                    <button type="button" class="plain" data-close>취소</button>
+                    <button name="on" value="1">확인했습니다, 켜기</button>
+                </form>
+            </dialog>
+            <script>
+                document.querySelectorAll('[data-tell]').forEach(function (button) {
+                    button.addEventListener('click', function () {
+                        const box = document.getElementById('tell');
+                        document.getElementById('tell-name').textContent = button.dataset.name;
+                        box.querySelector('form').action = button.dataset.tell;
+                        box.showModal();
+                    });
+                });
+                document.getElementById('room-search').addEventListener('input', function () {
+                    const plain = function (t) { return t.toLowerCase().replace(/\s/g, ''); };
+                    const word = plain(this.value);
+                    let shown = 0;
+                    document.querySelectorAll('[data-room]').forEach(function (row) {
+                        const match = plain(row.dataset.room).includes(word);
+                        row.classList.toggle('filtered', !match);
+                        if (match) shown += 1;
+                    });
+                    document.getElementById('room-none').hidden = !word || shown > 0;
+                    const hidden = document.getElementById('hidden-rooms');
+                    if (word && hidden.querySelector('[data-room]:not(.filtered)')) hidden.open = true;
+                });
+                document.querySelectorAll('[data-open]').forEach(function (button) {
+                    button.addEventListener('click', function () {
+                        document.getElementById(button.dataset.open).showModal();
+                    });
+                });
+                document.querySelectorAll('[data-close]').forEach(function (button) {
+                    button.addEventListener('click', function () { button.closest('dialog').close(); });
+                });
+                // 단톡방을 고르면 알릴 것을 보이고, 답장은 꺼진 채로 시작한다
+                document.querySelectorAll('.room-form').forEach(function (form) {
+                    form.querySelectorAll('[name=is_group]').forEach(function (radio) {
+                        radio.addEventListener('change', function () {
+                            const group = form.elements.is_group.value === '1';
+                            form.querySelector('.group-note').hidden = !group;
+                            if (group) form.elements.reply_allowed.checked = false;
+                        });
+                    });
+                });
+            </script>
         </section>
 
         <section class="card">
@@ -232,7 +407,7 @@
             <h2>지금 규칙</h2>
             <table class="rules">
                 <tbody>
-                    <tr><th scope="row">답하는 방</th><td>{% for room in rooms %}{% if room.reply_allowed %}{{ room.name }} (1:1) {% endif %}{% endfor %}<br><span class="hint">단체방에는 답하지 않습니다. 폰 앱도 정해 둔 1:1 방 하나만 봅니다.</span></td></tr>
+                    <tr><th scope="row">답하는 방</th><td>{% for room in rooms %}{% if room.reply_allowed %}<div>{{ room.name }} ({% if room.is_group %}단톡방{% else %}1:1{% endif %})</div>{% endif %}{% endfor %}<span class="hint">1:1 방은 그 상대의 글에만, 단톡방은 누가 부르든 답합니다. 지금 폰 앱은 정해 둔 1:1 방 한 곳만 봅니다.</span></td></tr>
                     <tr><th scope="row">부르는 말</th><td>안부장<br><span class="hint">글에 이 말이 있어야 답합니다. (폰 앱)</span></td></tr>
                     <tr><th scope="row">하루 상한</th><td>{{ limit }}건<br><span class="hint">한국 시각 밤 12시 기준. 맨 위에서 바꿀 수 있습니다.</span></td></tr>
                     <tr><th scope="row">1분 제한</th><td>서버 {{ server_rate }}건, 폰 앱 5건<br><span class="hint">폰 앱이 먼저 걸립니다. 넘은 글과 3초 안에 또 부른 글에는 답하지 않습니다.</span></td></tr>
@@ -255,7 +430,7 @@
             <article class="log">
                 <div class="meta">
                     <span>{{ m.received_at|date:"Y-m-d H:i" }}</span>
-                    <span>{{ m.room.name }}</span>
+                    <span>{{ m.room.name }}{% if m.room.deleted_at %} (숨긴 방){% endif %}</span>
                     <span class="badge {% if m.status == 'done' %}on{% elif m.status == 'failed' %}bad{% else %}off{% endif %}">{{ m.get_status_display }}</span>
                     {% if m.elapsed_ms is not None %}<span>{{ m.seconds }}초 걸림</span>{% endif %}
                     {% if m.error_code %}<span>오류 코드 {{ m.error_code }}</span>{% endif %}

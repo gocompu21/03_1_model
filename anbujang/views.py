@@ -1,12 +1,17 @@
-"""안부장 폰의 앱이 보낸 카톡 글을 받아 답을 돌려준다.
+"""안부장 폰의 앱이 쓰는 주소.
 
-POST /api/anbujang/messages/ 하나뿐이다. 다른 앱에 기대지 않으므로
+POST /api/anbujang/messages/  카톡 글을 받아 답을 돌려준다
+GET  /api/anbujang/rooms/     방 목록을 준다
+POST /api/anbujang/rooms/seen/  알림이 온 방을 알려 온다(꺼진 채로 등록)
+
+다른 앱에 기대지 않으므로
 나중에 서브도메인으로 떼어 낼 때 이 앱 폴더와 ANBUJANG_* 설정만 옮기면 된다.
 """
 
 import json
 import logging
 import time
+from functools import wraps
 from datetime import datetime, timedelta, timezone as dt_timezone
 
 from django.conf import settings
@@ -14,6 +19,7 @@ from django.db import transaction
 from django.http import JsonResponse
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare
+from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 
 from . import gemini, usage
@@ -22,6 +28,9 @@ from .models import Message, Room, Setting
 logger = logging.getLogger(__name__)
 
 MAX_BODY_BYTES = 32 * 1024
+MAX_SEEN_BODY_BYTES = 64 * 1024
+MAX_SEEN_ROOMS = 50  # 한 번에 알려 오는 방
+MAX_AUTO_ROOMS = 300  # 자동 등록하는 방 모두(숨긴 것 포함)
 MAX_TEXT_LENGTH = 2000
 MAX_NAME_LENGTH = 100
 RATE_LIMIT = 10  # 방마다 1분에 받는 건수
@@ -40,35 +49,108 @@ class ApiError(Exception):
         self.code = code
 
 
-@csrf_exempt
+def api(method):
+    """앱이 부르는 주소. 방식과 키를 확인하고, 오류는 짧은 코드로만 돌려준다."""
+
+    def decorator(view):
+        @csrf_exempt
+        @never_cache
+        @wraps(view)
+        def wrapper(request):
+            try:
+                if request.method != method:
+                    raise ApiError(405, "method_not_allowed")
+                _check_key(request)
+                data = view(request)
+            except ApiError as e:
+                response = JsonResponse({"ok": False, "error": e.code}, status=e.status)
+                if e.status == 405:
+                    response["Allow"] = method
+                return response
+            except Exception as e:
+                # 원문에는 글 내용이 섞일 수 있어 종류만 남긴다
+                logger.error("anbujang: 처리 실패 (%s)", type(e).__name__)
+                return JsonResponse({"ok": False, "error": "server_error"}, status=500)
+            return JsonResponse(
+                {"ok": True, **data}, json_dumps_params={"ensure_ascii": False}
+            )
+
+        return wrapper
+
+    return decorator
+
+
+@api("GET")
+def rooms(request):
+    return _room_list()
+
+
+@api("POST")
+def rooms_seen(request):
+    items = _json_body(request, MAX_SEEN_BODY_BYTES).get("rooms")
+    if not isinstance(items, list) or len(items) > MAX_SEEN_ROOMS:
+        raise ApiError(400, "invalid_rooms")
+    seen = []
+    for item in items:
+        if not isinstance(item, dict) or type(item.get("is_group")) is not bool:
+            raise ApiError(400, "invalid_rooms")
+        try:
+            seen.append((_string(item, "name", MAX_NAME_LENGTH), item["is_group"]))
+        except ApiError:
+            continue  # 이름 하나가 너무 길다고 나머지 방까지 버리지 않는다
+    if seen:
+        _remember(dict.fromkeys(seen))
+    return _room_list()
+
+
+def _remember(seen):
+    """처음 보는 방은 꺼진 채로 넣고, 아는 방은 마지막 알림 시각만 바꾼다."""
+    with transaction.atomic():
+        Setting.load()
+        Setting.objects.select_for_update().get(pk=1)
+        now = timezone.now()
+        known = {
+            (r.name, r.is_group): r.pk
+            for r in Room.objects.filter(name__in={name for name, _ in seen})
+        }
+        Room.objects.filter(pk__in=[known[k] for k in seen if k in known]).update(
+            last_seen_at=now
+        )
+        room_left = MAX_AUTO_ROOMS - Room.objects.filter(auto_added=True).count()
+        new = [k for k in seen if k not in known][: max(room_left, 0)]
+        Room.objects.bulk_create(
+            [
+                Room(
+                    name=name,
+                    is_group=is_group,
+                    reply_allowed=False,
+                    is_new=True,
+                    auto_added=True,
+                    last_seen_at=now,
+                )
+                for name, is_group in new
+            ],
+            ignore_conflicts=True,
+        )
+
+
+def _room_list():
+    return {
+        "rooms": [
+            {"name": r.name, "is_group": r.is_group, "enabled": r.reply_allowed}
+            for r in Room.objects.active().order_by("pk")
+        ]
+    }
+
+
+@api("POST")
 def messages(request):
-    try:
-        message = _handle(request)
-    except ApiError as e:
-        response = JsonResponse({"ok": False, "error": e.code}, status=e.status)
-        if e.status == 405:
-            response["Allow"] = "POST"
-        return response
-    except Exception as e:
-        # 원문에는 글 내용이 섞일 수 있어 종류만 남긴다
-        logger.error("anbujang: 처리 실패 (%s)", type(e).__name__)
-        return JsonResponse({"ok": False, "error": "server_error"}, status=500)
-    return JsonResponse(
-        {"ok": True, "reply": message.reply, "message_id": message.pk},
-        json_dumps_params={"ensure_ascii": False},
-    )
-
-
-def _handle(request):
-    if request.method != "POST":
-        raise ApiError(405, "method_not_allowed")
-    _check_key(request)
     data = _parse(request)
     room = _allowed_room(data)
     message, needs_answer = _receive(room, data)
     if needs_answer:
         _answer(message)
-    return message
+    return {"reply": message.reply, "message_id": message.pk}
 
 
 def _check_key(request):
@@ -78,12 +160,12 @@ def _check_key(request):
         raise ApiError(401, "unauthorized")
 
 
-def _parse(request):
+def _json_body(request, max_bytes):
     try:
         length = int(request.META.get("CONTENT_LENGTH") or 0)
     except ValueError:
         raise ApiError(400, "invalid_request")
-    if length > MAX_BODY_BYTES:
+    if length > max_bytes:
         raise ApiError(400, "too_large")
     try:
         data = json.loads(request.body)
@@ -91,7 +173,11 @@ def _parse(request):
         raise ApiError(400, "invalid_json")
     if not isinstance(data, dict):
         raise ApiError(400, "invalid_json")
+    return data
 
+
+def _parse(request):
+    data = _json_body(request, MAX_BODY_BYTES)
     clean = {
         "client_id": _string(data, "client_id", 100),
         "room": _string(data, "room", MAX_NAME_LENGTH),
@@ -127,11 +213,14 @@ def _string(data, name, max_length):
 
 
 def _allowed_room(data):
-    """허용된 1:1 방에서 그 상대가 보낸 글만 받는다(1:1 방 이름은 상대 이름이다)."""
-    if data["is_group"] or data["sender"] != data["room"]:
+    """관리 화면의 방 목록에 있고 켜져 있는 방만 받는다.
+
+    1:1 방 이름은 상대 이름이라 보낸 사람도 같아야 한다. 단톡방은 누가 보내도 된다.
+    """
+    if not data["is_group"] and data["sender"] != data["room"]:
         raise ApiError(403, "room_not_allowed")
-    room = Room.objects.filter(
-        name=data["room"], is_group=False, reply_allowed=True
+    room = Room.objects.active().filter(
+        name=data["room"], is_group=data["is_group"], reply_allowed=True
     ).first()
     if room is None:
         raise ApiError(403, "room_not_allowed")
@@ -214,17 +303,30 @@ def _save_limited(room, data, message, now):
 
 
 def _history(message):
+    room = message.room
     rows = Message.objects.filter(
-        room=message.room, status=Message.Status.DONE, pk__lt=message.pk
-    ).order_by("-pk")[:HISTORY_TURNS]
-    return [(m.text, m.reply) for m in reversed(rows)]
+        room=room, status=Message.Status.DONE, pk__lt=message.pk
+    )
+    if room.context_from:
+        rows = rows.filter(received_at__gte=room.context_from)
+    rows = rows.order_by("-pk")[:HISTORY_TURNS]
+    return [(_said(m), m.reply) for m in reversed(rows)]
+
+
+def _said(message):
+    """단톡방에서는 누가 한 말인지 앞에 붙인다."""
+    if not message.room.is_group:
+        return message.text
+    return f"{' '.join(message.sender.split())}: {message.text}"
 
 
 def _answer(message):
     message.model_name = settings.ANBUJANG_MODEL
     started = time.monotonic()
     try:
-        answer = gemini.ask(message.text, _history(message))
+        answer = gemini.ask(
+            _said(message), _history(message), message.room.is_group
+        )
     except Exception as e:
         code = e.code if isinstance(e, gemini.GeminiError) else "internal"
         message.error_code = code[:50]

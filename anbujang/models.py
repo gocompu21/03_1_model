@@ -21,13 +21,36 @@ class Setting(models.Model):
         return cls.objects.get_or_create(pk=1)[0]
 
 
+class ActiveRooms(models.QuerySet):
+    def active(self):
+        return self.filter(deleted_at__isnull=True)
+
+    def hidden(self):
+        return self.filter(deleted_at__isnull=False)
+
+
 class Room(models.Model):
-    """카톡 방. 여기 있고 답장 허용이 켜진 방의 글만 받는다."""
+    """카톡 방. 여기 있고 답장 허용이 켜진 방의 글만 받는다.
+
+    폰에 알림이 온 방은 폰 앱이 알려 와 꺼진 채로 들어온다(is_new). 켜는 것은
+    언제나 관리 화면에서 사람이 한다.
+    지우거나 숨긴 방도 줄은 남긴다. 대화 기록이 이 줄에 매여 있고, 줄이 있어야
+    알림이 또 와도 다시 올라오지 않는다.
+    """
 
     name = models.CharField("방 이름", max_length=100)
     is_group = models.BooleanField("단체방", default=False)
     reply_allowed = models.BooleanField("답장 허용", default=False)
     created_at = models.DateTimeField("만든 시각", auto_now_add=True)
+    deleted_at = models.DateTimeField("숨긴 시각", null=True, blank=True)
+    is_new = models.BooleanField("새로 발견", default=False)
+    auto_added = models.BooleanField("자동 등록", default=False)
+    last_seen_at = models.DateTimeField("마지막 알림", null=True, blank=True)
+    # 1:1 과 단톡방을 바꾸면 그 앞의 대화는 문맥으로 넘기지 않는다.
+    # 둘만의 이야기가 단톡방 답에 나오면 안 된다
+    context_from = models.DateTimeField("문맥 시작", null=True, blank=True)
+
+    objects = ActiveRooms.as_manager()
 
     class Meta:
         verbose_name = "방"
