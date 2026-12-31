@@ -99,13 +99,15 @@ def rooms_seen(request):
             seen.append((_string(item, "name", MAX_NAME_LENGTH), item["is_group"]))
         except ApiError:
             continue  # 이름 하나가 너무 길다고 나머지 방까지 버리지 않는다
-    if seen:
-        _remember(dict.fromkeys(seen))
-    return _room_list()
+    added = _remember(dict.fromkeys(seen)) if seen else []
+    return {**_room_list(), "added": [_room_key(room) for room in added]}
 
 
 def _remember(seen):
-    """처음 보는 방은 꺼진 채로 넣고, 아는 방은 마지막 알림 시각만 바꾼다."""
+    """처음 보는 방은 꺼진 채로 넣고, 아는 방은 마지막 알림 시각만 바꾼다.
+
+    이번에 새로 넣은 방만 돌려준다.
+    """
     with transaction.atomic():
         Setting.load()
         Setting.objects.select_for_update().get(pk=1)
@@ -133,12 +135,23 @@ def _remember(seen):
             ],
             ignore_conflicts=True,
         )
+        # 그사이 관리 화면에서 직접 추가한 같은 방은 넣지 않은 것이므로 뺀다
+        rows = Room.objects.filter(
+            name__in=[name for name, _ in new], auto_added=True, last_seen_at=now
+        ).order_by("pk")
+        return [room for room in rows if (room.name, room.is_group) in new]
+
+
+def _room_key(room):
+    return {"name": room.name, "is_group": room.is_group}
 
 
 def _room_list():
+    notify = Setting.load().notify_now
     return {
+        "notify_room": _room_key(notify) if notify else None,
         "rooms": [
-            {"name": r.name, "is_group": r.is_group, "enabled": r.reply_allowed}
+            {**_room_key(r), "enabled": r.reply_allowed}
             for r in Room.objects.active().order_by("pk")
         ]
     }

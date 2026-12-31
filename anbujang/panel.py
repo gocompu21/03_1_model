@@ -24,6 +24,20 @@ class LimitForm(forms.ModelForm):
         fields = ["daily_limit"]
 
 
+class NotifyForm(forms.ModelForm):
+    class Meta:
+        model = Setting
+        fields = ["notify_room"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["notify_room"].queryset = notify_choices()
+
+
+def notify_choices():
+    return Room.objects.active().filter(is_group=False, reply_allowed=True)
+
+
 class RoomForm(forms.Form):
     name = forms.CharField(max_length=100)
     is_group = forms.TypedChoiceField(
@@ -36,7 +50,8 @@ class RoomForm(forms.Form):
 @staff_member_required
 @never_cache
 def index(request):
-    limit = Setting.load().daily_limit
+    setting = Setting.load()
+    limit = setting.daily_limit
     used = usage.used_today().count()
 
     rows = Message.objects.select_related("room", "photo", "photo_link")
@@ -46,6 +61,9 @@ def index(request):
 
     return render(request, "anbujang/panel.html", {
         "limit": limit,
+        "notify_room": setting.notify_room,
+        "notify_now": setting.notify_now,
+        "notify_choices": notify_choices(),
         "used": used,
         "left": max(limit - used, 0),
         "limit_reply": views.LIMIT_REPLY,
@@ -92,10 +110,28 @@ def photo(request, pk):
 def save_limit(request):
     form = LimitForm(request.POST, instance=Setting.load())
     if form.is_valid():
-        form.save()
+        form.instance.save(update_fields=["daily_limit"])
         messages.success(request, f"하루 상한을 {form.instance.daily_limit}건으로 바꿨습니다.")
     else:
         messages.error(request, "바꾸지 않았습니다. 하루 상한은 1에서 1000 사이의 숫자로 적어 주세요.")
+    return redirect("anbujang_panel:index")
+
+
+@login_required
+@staff_member_required
+@require_POST
+def save_notify(request):
+    form = NotifyForm(request.POST, instance=Setting.load())
+    if not form.is_valid():
+        messages.error(request, "바꾸지 않았습니다. 켜진 1:1 방 가운데 골라 주세요.")
+    else:
+        # 하루 상한을 함께 덮지 않게 이 칸만 저장한다
+        form.instance.save(update_fields=["notify_room"])
+        room = form.instance.notify_room
+        messages.success(
+            request,
+            f"새 방이 생기면 '{room.name}' 카톡으로 알려 드립니다." if room else "새 방 알림을 받지 않습니다.",
+        )
     return redirect("anbujang_panel:index")
 
 

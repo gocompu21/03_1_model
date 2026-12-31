@@ -285,7 +285,7 @@ class MessagesApiTests(TestCase):
         self.assertError(self.client.get(url, headers={"X-Anbujang-Key": "wrong"}), 401, "unauthorized")
         r = self.client.get(url, headers={"X-Anbujang-Key": KEY})
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.json(), {"ok": True, "rooms": [
+        self.assertEqual(r.json(), {"ok": True, "notify_room": None, "rooms": [
             {"name": FRIEND, "is_group": False, "enabled": True},
             {"name": "모임방", "is_group": True, "enabled": False},
         ]})
@@ -1288,3 +1288,110 @@ class WordJoinTests(TestCase):
         ):
             with self.subTest(text=text):
                 self.assertEqual(library._pick_words(text, words), expected)
+
+
+@override_settings(ANBUJANG_KEY=KEY)
+class NotifyTests(TestCase):
+    """새 방이 발견되면 폰 앱이 대표님께 알린다. 서버는 새 방과 알릴 방만 알려 준다."""
+
+    def setUp(self):
+        self.room = Room.objects.create(name=FRIEND, reply_allowed=True)
+        self.client.force_login(get_user_model().objects.create_user("boss", is_staff=True))
+
+    def seen(self, *rooms):
+        r = self.client.post(
+            "/api/anbujang/rooms/seen/",
+            json.dumps({"rooms": [{"name": n, "is_group": g} for n, g in rooms]}),
+            content_type="application/json", headers={"X-Anbujang-Key": KEY},
+        )
+        self.assertEqual(r.status_code, 200)
+        return r.json()
+
+    def notify(self):
+        r = self.client.get("/api/anbujang/rooms/", headers={"X-Anbujang-Key": KEY}).json()
+        self.assertNotIn("added", r)
+        self.assertEqual(self.seen()["notify_room"], r["notify_room"])
+        return r["notify_room"]
+
+    def choose(self, value):
+        return self.client.post(PANEL + "notify/", {"notify_room": value}, follow=True)
+
+    def test_added_has_only_new_rooms(self):
+        Room.objects.create(name="꺼진방", is_group=True)
+        Room.objects.create(name="숨긴방", is_group=True, deleted_at=timezone.now())
+        r = self.seen(
+            (FRIEND, False), ("꺼진방", True), ("숨긴방", True),
+            ("새방", True), ("새방", True), ("새방 ", True), ("새방", False),
+        )
+        self.assertEqual(len(r["added"]), 2)
+        self.assertEqual({(x["name"].strip(), x["is_group"]) for x in r["added"]}, {("새방", True), ("새방", False)})
+        self.assertEqual({k for x in r["added"] for k in x}, {"name", "is_group"})
+        self.assertEqual({k for x in r["rooms"] for k in x}, {"name", "is_group", "enabled"})
+        self.assertFalse(Room.objects.filter(name__startswith="새방", reply_allowed=True).exists())
+        # 다시 알려 와도, 숨긴 뒤에 알려 와도 새 방이 아니다
+        self.assertEqual(self.seen(("새방", True), ("새방", False))["added"], [])
+        Room.objects.filter(name__startswith="새방").update(deleted_at=timezone.now())
+        self.assertEqual(self.seen(("새방", True))["added"], [])
+        self.assertEqual(self.seen()["added"], [])
+
+    def test_room_added_by_hand_meanwhile_is_not_new(self):
+        real = Room.objects.bulk_create
+
+        def bulk_create(rooms, **kwargs):
+            Room.objects.create(name="손으로", is_group=True)
+            return real(rooms, **kwargs)
+
+        with patch.object(type(Room.objects), "bulk_create", side_effect=bulk_create):
+            r = self.seen(("손으로", True), ("새방", True))
+        self.assertEqual(r["added"], [{"name": "새방", "is_group": True}])
+
+    def test_full_list_adds_nothing(self):
+        with patch("anbujang.views.MAX_AUTO_ROOMS", 1):
+            self.assertEqual(len(self.seen(("가", True), ("나", True))["added"]), 1)
+            self.assertEqual(self.seen(("다", True))["added"], [])
+
+    def test_notify_room(self):
+        self.assertIsNone(self.notify())
+        self.assertContains(self.choose(self.room.pk), f"새 방이 생기면 <strong>{FRIEND}</strong> 카톡으로 알려 드립니다")
+        self.assertEqual(self.notify(), {"name": FRIEND, "is_group": False})
+        Setting.objects.update(daily_limit=77)
+        off = Room.objects.create(name="꺼진방")
+        group = Room.objects.create(name="모임", is_group=True, reply_allowed=True)
+        gone = Room.objects.create(name="숨긴방", reply_allowed=True, deleted_at=timezone.now())
+        for bad in (off.pk, group.pk, gone.pk, 999, "x"):
+            with self.subTest(bad=bad):
+                self.assertContains(self.choose(bad), "바꾸지 않았습니다")
+                self.assertEqual(self.notify()["name"], FRIEND)
+        self.assertContains(self.choose(""), "새 방 알림은 받지 않습니다")
+        self.assertIsNone(self.notify())
+        self.assertEqual(Setting.load().daily_limit, 77)
+
+    def test_null_while_room_is_off_or_hidden(self):
+        self.choose(self.room.pk)
+        for change in ({"reply_allowed": False}, {"deleted_at": timezone.now()}, {"is_group": True}):
+            with self.subTest(change=change):
+                Room.objects.filter(pk=self.room.pk).update(**change)
+                self.assertIsNone(self.notify())
+                self.assertContains(self.client.get(PANEL), "새 방 알림이 멈춰 있습니다")
+                Room.objects.filter(pk=self.room.pk).update(reply_allowed=True, deleted_at=None, is_group=False)
+                self.assertEqual(self.notify()["name"], FRIEND)
+        self.client.post(PANEL + "limit/", {"daily_limit": "50"})
+        self.assertEqual(self.notify()["name"], FRIEND)
+
+    def test_only_staff_can_choose(self):
+        self.client.force_login(get_user_model().objects.create_user("member"))
+        self.assertEqual(self.client.post(PANEL + "notify/", {"notify_room": self.room.pk}).status_code, 302)
+        self.assertIsNone(Setting.load().notify_room)
+
+    def test_first_choice_in_migration(self):
+        from importlib import import_module
+
+        from django.apps import apps
+
+        pick = import_module("anbujang.migrations.0008_pick_notify_room").pick_first_room
+        pick(apps, None)
+        self.assertEqual(Setting.load().notify_room, self.room)
+        Setting.objects.update(notify_room=None)
+        Room.objects.create(name="둘째", reply_allowed=True)
+        pick(apps, None)  # 어느 방인지 모르면 고르지 않는다
+        self.assertIsNone(Setting.load().notify_room)

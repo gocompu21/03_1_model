@@ -18,6 +18,11 @@ class Setting(models.Model):
         default=100,
         validators=[MinValueValidator(1), MaxValueValidator(1000)],
     )
+    # 비어 있으면 알리지 않는다. 꺼지거나 숨긴 방이면 고른 것은 남기되 알리지 않는다
+    notify_room = models.ForeignKey(
+        "Room", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="+", verbose_name="새 방 알림 받을 방",
+    )
 
     class Meta:
         verbose_name = "설정"
@@ -26,6 +31,14 @@ class Setting(models.Model):
     @classmethod
     def load(cls):
         return cls.objects.get_or_create(pk=1)[0]
+
+    @property
+    def notify_now(self):
+        """지금 새 방 알림을 보낼 수 있는 방. 켜진 1:1 방이 아니면 None."""
+        room = self.notify_room
+        if room and room.reply_allowed and not room.is_group and room.deleted_at is None:
+            return room
+        return None
 
 
 class ActiveRooms(models.QuerySet):

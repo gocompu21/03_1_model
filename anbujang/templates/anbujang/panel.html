@@ -51,6 +51,7 @@
         .quota .empty { color: #c53030; }
         .limit-form { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
         .limit-form label { font-weight: 600; color: #1b4332; }
+        .limit-form select { max-width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid #ccc; border-radius: 8px; font: inherit; background: white; }
         .limit-form input {
             width: 100px; min-height: 44px; padding: 8px 12px; font-size: 1.05rem;
             border: 2px solid #b7d8c4; border-radius: 8px;
@@ -307,6 +308,18 @@
 
             <h3 class="list-title">새로 발견된 방 (꺼짐) {{ found|length }}개</h3>
             <p class="hint">안부장 폰에 카톡 알림이 온 방입니다. 켜시기 전에는 답하지 않습니다. 쓰지 않을 방은 숨기시면 다시 올라오지 않습니다. 방이 많으면 상자 안을 밀어 내려 보세요.{% if auto_count >= auto_max %} <strong>자동 등록 {{ auto_max }}개가 다 차서 새 방이 더 올라오지 않습니다. 필요한 방은 직접 추가해 주세요.</strong>{% endif %}</p>
+            <p class="hint">{% if notify_now %}새 방이 생기면 <strong>{{ notify_now.name }}</strong> 카톡으로 알려 드립니다.{% elif notify_room %}<strong>새 방 알림이 멈춰 있습니다.</strong> 알림 받을 방 '{{ notify_room.name }}'의 답장이 꺼져 있거나 숨겨져 있습니다.{% else %}새 방 알림은 받지 않습니다.{% endif %}</p>
+            <form class="limit-form" method="post" action="{% url 'anbujang_panel:save_notify' %}">
+                {% csrf_token %}
+                <label for="notify_room">새 방 알림 받을 방</label>
+                <select id="notify_room" name="notify_room">
+                    {% if notify_room and not notify_now %}<option disabled selected>{{ notify_room.name }} (멈춤)</option>{% endif %}
+                    <option value="">받지 않기</option>
+                    {% for room in notify_choices %}<option value="{{ room.pk }}"{% if room.pk == notify_room.pk %} selected{% endif %}>{{ room.name }}</option>{% endfor %}
+                </select>
+                <button type="submit">바꾸기</button>
+                <span class="hint">켜진 1:1 방만 고를 수 있습니다.</span>
+            </form>
             <div class="scroll">
                 {% for room in found %}
                 <div class="room room-line" data-room="{{ room.name }}">
