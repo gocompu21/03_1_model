@@ -1824,3 +1824,11 @@ class RouterTests(TestCase):
             with self.assertLogs("anbujang.router") as logs:
                 self.assertIsNone(_decide("안녕"))
         self.assertNotIn("secret", str(logs.output))
+
+
+class ClockTests(TestCase):
+    def test_clock(self):
+        from datetime import datetime
+
+        for hour, minute, expected in ((0, 5, "오전 12시 5분"), (1, 27, "오전 1시 27분"), (12, 0, "오후 12시 0분"), (23, 59, "오후 11시 59분")):
+            self.assertEqual(gemini._clock(datetime(2027, 1, 1, hour, minute)), expected)
