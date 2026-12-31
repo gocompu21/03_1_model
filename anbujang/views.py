@@ -10,6 +10,7 @@ POST /api/anbujang/rooms/seen/  알림이 온 방을 알려 온다(꺼진 채로
 
 import json
 import logging
+import re
 import time
 from functools import wraps
 from datetime import datetime, timedelta, timezone as dt_timezone
@@ -42,6 +43,8 @@ MAX_ATTEMPTS = 3  # 실패한 글 하나를 다시 물어보는 횟수
 HISTORY_TURNS = 6
 ANSWER_WITHIN = 28  # 초. 폰 앱은 30초까지 기다린다
 GROUP_PHOTO_REPLY = "사진 링크는 1:1 방에서만 보내 드립니다."
+GENERAL_NOTE = "studynamu 자료에는 없어 일반 지식으로 답한 것입니다."
+MAX_SOURCES = 3
 ASK_BACK = "기출문제를 드릴까요, 아니면 설명해 드릴까요?"
 QUIZ_FAILED = "지금은 기출문제를 찾지 못했습니다. 잠시 뒤에 다시 말씀해 주세요."
 LIMIT_REPLY = "오늘 답할 수 있는 양을 다 썼습니다. 내일 다시 불러 주세요."
@@ -449,7 +452,8 @@ def _make_reply(message, jpeg, started):
         return [], None
 
     # 보통 대화라고 판단했으면 자료를 찾지 않는다
-    material = library.Material() if decision and not topics else library.search(text, previous, topics)
+    talking = bool(decision) and not topics
+    material = library.Material() if talking else library.search(text, previous, topics)
     message.sources = material.sources
     message.search_ms = material.ms
     left = ANSWER_WITHIN - (time.monotonic() - started)
@@ -458,18 +462,33 @@ def _make_reply(message, jpeg, started):
         history,
         room.is_group,
         photo=jpeg,
-        material=material.text,
+        material=None if talking else material.text,
         pictures=found.names if found.asked else None,
         is_owner=is_owner,
         name="" if is_owner or room.is_group else room.name,
         timeout=max(10, min(settings.ANBUJANG_TIMEOUT, left)),
     )
     message.reply = answer.text
+    message.source_note = _source_note(material.sources, answer.used, "look_up" in calls)
     message.input_tokens = answer.input_tokens
     message.output_tokens = answer.output_tokens
     if decision:
         _count_tokens(message, decision)
     return found.items, None
+
+
+def _source_note(sources, used, asked):
+    """답 끝에 붙일 근거. 서버가 실제로 넘긴 자료의 이름만 쓴다.
+
+    used: 제미나이가 근거로 썼다는 번호(밝히지 않았으면 None). asked: 자료가 필요한 물음인지.
+    """
+    names = [sources[n - 1] for n in used or [] if 0 < n <= len(sources)]
+    if names:
+        names = [re.sub(r"^기본서 [\d.]+ ", "기본서 ", name) for name in names[:MAX_SOURCES]]
+        return f"근거: {', '.join(dict.fromkeys(names))}"[:300]
+    if asked and (not sources or used == []):
+        return GENERAL_NOTE
+    return ""
 
 
 def _routed_only(message, decision):
@@ -486,7 +505,7 @@ def _count_tokens(message, decision):
 
 RESULT_FIELDS = (
     "status", "reply", "error_code", "model_name", "elapsed_ms", "replied_at",
-    "input_tokens", "output_tokens", "sources", "search_ms",
+    "input_tokens", "output_tokens", "sources", "source_note", "search_ms",
 )
 
 

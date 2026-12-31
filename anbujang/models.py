@@ -165,6 +165,7 @@ class Message(models.Model):
     input_tokens = models.PositiveIntegerField("입력 토큰", null=True, blank=True)
     output_tokens = models.PositiveIntegerField("출력 토큰", null=True, blank=True)
     sources = models.JSONField("함께 넘긴 자료", default=list, blank=True)
+    source_note = models.CharField("답 끝의 근거", max_length=300, blank=True)
     search_ms = models.PositiveIntegerField("자료 찾은 시간(ms)", null=True, blank=True)
     error_code = models.CharField("오류 코드", max_length=50, blank=True)
 
@@ -190,14 +191,14 @@ class Message(models.Model):
 
     @property
     def reply_text(self):
-        """카톡으로 나가는 글. 사진 링크는 reply 에 넣지 않고 여기서 붙인다.
+        """카톡으로 나가는 글. 근거와 사진 링크는 reply 에 넣지 않고 여기서 붙인다.
 
-        reply 는 다음 물음의 문맥으로 제미나이에 가므로 주소가 섞이면 안 된다.
+        reply 는 다음 물음의 문맥으로 제미나이에 가므로 주소가 섞이면 안 되고,
+        근거도 제미나이가 흉내 내어 지어 쓰면 안 된다.
         """
         link = getattr(self, "photo_link", None)
-        if link is None:
-            return self.reply
-        return f"{self.reply}\n\n{link.title}\n{link.url}"
+        parts = [self.reply, self.source_note, link and f"{link.title}\n{link.url}"]
+        return "\n\n".join(part for part in parts if part)
 
 
 class QuizState(models.Model):

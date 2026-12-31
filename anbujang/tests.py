@@ -1742,7 +1742,7 @@ class QuizTests(TestCase):
         self.assertEqual(Message.objects.latest("pk").sources, ["용어 사전 뿌리썩음병"])
         self.assertEqual(Message.objects.latest("pk").input_tokens, 17)
         self.say("뿌리썩음병 이야기는 됐고 고마워", {"talk": {}})
-        self.assertEqual(self.ask.call_args.kwargs["material"], "")
+        self.assertIsNone(self.ask.call_args.kwargs["material"])
 
     def test_shortcut_words(self):
         for text, expected in (
@@ -1834,3 +1834,54 @@ class ClockTests(TestCase):
 
         for hour, minute, expected in ((0, 5, "오전 12시 5분"), (1, 27, "오전 1시 27분"), (12, 0, "오후 12시 0분"), (23, 59, "오후 11시 59분")):
             self.assertEqual(gemini._clock(datetime(2027, 1, 1, hour, minute)), expected)
+
+
+@override_settings(ANBUJANG_KEY=KEY, ANBUJANG_MODEL="fake-model", ANBUJANG_ROUTER_MODEL="fake-lite",
+                   ANBUJANG_QUIZ_ROOMS="owner")
+class SourceTests(TestCase):
+    """답 끝의 근거"""
+
+    setUp_quiz, add, say = QuizTests.setUp, QuizTests.add, QuizTests.say
+
+    def setUp(self):
+        self.setUp_quiz()
+        from glossary.models import Term
+
+        for word in ("이식", "월동태"):
+            Term.objects.create(word=word, content=f"{word}에 대한 설명입니다.")
+
+    def answer(self, used, text="이식과 월동태가 뭐야", calls=None):
+        self.ask.return_value = gemini.Answer("답입니다.", 1, 1, used)
+        reply = self.say(text, calls or {"look_up": topics(["이식"], ["월동태"])})
+        self.message = Message.objects.latest("pk")
+        return reply
+
+    def test_only_passed_material_is_named(self):
+        reply = self.answer([2, 9, 0])
+        self.assertEqual(reply, f"답입니다.\n\n근거: {self.message.sources[1]}")
+        self.assertEqual(self.message.reply, "답입니다.")  # 다음 문맥에는 근거를 넣지 않는다
+        self.assertEqual(self.message.reply_text, reply)
+        self.assertEqual(self.answer(None), "답입니다.")  # 밝히지 않았으면 지어내지 않는다
+
+    def test_general_knowledge_is_said(self):
+        from .views import GENERAL_NOTE
+
+        self.assertEqual(self.answer([]), f"답입니다.\n\n{GENERAL_NOTE}")
+        self.assertEqual(self.answer(None, "외계나무", {"look_up": topics(["외계나무"])}), f"답입니다.\n\n{GENERAL_NOTE}")
+
+    def test_nothing_for_talk(self):
+        self.assertEqual(self.answer(None, "이식이고 뭐고 고마워", {"talk": {}}), "답입니다.")
+        self.assertEqual(self.answer([], "이식 이야기", {"talk": {}}), "답입니다.")
+
+    def test_names_are_short(self):
+        from .views import _source_note
+
+        self.assertEqual(_source_note(["기본서 7.1.31 솔나방", "기출 9회 39번"], [1, 2], True), "근거: 기본서 솔나방, 기출 9회 39번")
+
+    def test_marker_never_reaches_the_reply(self):
+        for text, expected in (
+            ("답.\n[[근거 1, 3]]", ("답.", [1, 3])), ("답. [[근거 없음]]", ("답.", [])), ("답.\n[근거: 2]", ("답.", [2])),
+            ("답.\n[[근거 1", ("답.", [1])), ("근거가 있습니다.", ("근거가 있습니다.", None)), (None, (None, None)),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(gemini.split_used(text), expected)

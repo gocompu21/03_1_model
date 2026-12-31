@@ -81,7 +81,7 @@ def search(question, previous="", topics=None):
 
     material = Material()
     for name, text in parts:
-        block = f"[{name}]\n{text}"
+        block = f"[{len(material.sources) + 1}] {name}\n{text}"
         if len(material.text) + len(block) + 2 > MAX_TOTAL:
             continue
         material.text += ("\n\n" if material.text else "") + block

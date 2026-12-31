@@ -481,7 +481,7 @@
                     <tr><th scope="row">1분 제한</th><td>서버 {{ server_rate }}건, 폰 앱 5건<br><span class="hint">폰 앱이 먼저 걸립니다. 넘은 글에는 답하지 않습니다. 잇달아 보내신 글은 묶어서 한 번에 답할 수 있습니다.</span></td></tr>
                     <tr><th scope="row">앞 대화 참고</th><td>최근 {{ history_turns }}번<br><span class="hint">같은 방에서 묻고 답한 것을 함께 보고 답합니다.</span></td></tr>
                     <tr><th scope="row">기출문제</th><td>{% if quiz_rooms == "all" %}모든 방{% elif quiz_rooms == "direct" %}1:1 방{% else %}대표님 방에서만{% endif %}<br><span class="hint">풀던 문제는 1시간 동안 기억합니다. 그림이나 표가 있는 문제는 카톡으로 보여 드릴 수 없어 뺍니다.</span></td></tr>
-                    <tr><th scope="row">studynamu 자료</th><td>한 번에 {{ material_chars|intcomma }}자까지<br><span class="hint">용어 사전, 기본서, 기출문제에서 맞는 글을 찾아 함께 넘깁니다. 못 찾으면 일반 지식으로 답합니다. 무엇을 넘겼는지는 대화 기록에 나옵니다.</span></td></tr>
+                    <tr><th scope="row">studynamu 자료</th><td>한 번에 {{ material_chars|intcomma }}자까지<br><span class="hint">용어 사전, 기본서, 기출문제에서 맞는 글을 찾아 함께 넘깁니다. 답 끝에 "근거: 기본서 솔나방"처럼 쓴 자료를 적고, 못 찾으면 일반 지식으로 답했다고 밝힙니다. 무엇을 넘겼는지는 대화 기록에 나옵니다.</span></td></tr>
                     <tr><th scope="row">사진 보내기</th><td>링크로, {{ link_days }}일 동안{% if group_links %} (1:1과 단톡방){% else %} (1:1 방에서만){% endif %}<br><span class="hint">studynamu 암기 사진(해충, 병해, 수목)에서 이름이 정확히 맞는 것만 보냅니다. 없으면 없다고 답합니다. 링크를 가진 사람은 로그인 없이 볼 수 있습니다.{% if not group_links %} 단톡방에서 사진을 달라고 하면 "{{ group_photo_reply }}"라고만 답합니다.{% endif %}</span></td></tr>
                     <tr><th scope="row">늦어질 때</th><td>6초 뒤 "확인 중입니다"<br><span class="hint">답이 6초 안에 안 오면 폰 앱이 먼저 알리고, 답은 이어서 보냅니다.</span></td></tr>
                     <tr><th scope="row">기다리는 시간</th><td>제미나이 {{ timeout }}초<br><span class="hint">넘으면 실패로 적고, 카톡에는 답을 가져오지 못했다고 알립니다.</span></td></tr>
@@ -508,7 +508,9 @@
                 </div>
                 <div class="bubble"><b>{{ m.sender }}</b>{% if m.photo %}{% if m.photo.file %}<a class="photo" href="{% url 'anbujang_panel:photo' m.photo.pk %}" target="_blank"><img src="{% url 'anbujang_panel:photo' m.photo.pk %}" alt="함께 보낸 사진. 누르면 크게 보입니다" loading="lazy"></a>{% else %}<span class="hint">(사진은 보관 기간이 지나 지웠습니다)</span>
 {% endif %}{% endif %}{{ m.text }}</div>
-                {% if m.reply %}<div class="bubble"><b>안부장</b>{{ m.reply }}</div>{% endif %}
+                {% if m.reply %}<div class="bubble"><b>안부장</b>{{ m.reply }}{% if m.source_note %}
+
+{{ m.source_note }}{% endif %}</div>{% endif %}
                 {% if m.photo_link %}<p class="hint">보낸 사진 링크: {% if m.photo_link.is_open %}<a href="{{ m.photo_link.url }}" target="_blank" rel="noopener">{{ m.photo_link.title }}</a> ({{ m.photo_link.expires_at|date:"n월 j일" }}에 닫힘){% else %}{{ m.photo_link.title }} (기간이 지나 닫힘){% endif %}</p>{% endif %}
                 {% if m.sources %}<p class="hint">함께 찾아 넘긴 자료: {{ m.sources|join:", " }}</p>{% endif %}
             </article>
