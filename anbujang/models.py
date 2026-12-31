@@ -129,6 +129,8 @@ class Message(models.Model):
     elapsed_ms = models.PositiveIntegerField("걸린 시간(ms)", null=True, blank=True)
     input_tokens = models.PositiveIntegerField("입력 토큰", null=True, blank=True)
     output_tokens = models.PositiveIntegerField("출력 토큰", null=True, blank=True)
+    sources = models.JSONField("함께 넘긴 자료", default=list, blank=True)
+    search_ms = models.PositiveIntegerField("자료 찾은 시간(ms)", null=True, blank=True)
     error_code = models.CharField("오류 코드", max_length=50, blank=True)
 
     class Meta:

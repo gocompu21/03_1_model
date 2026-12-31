@@ -2,17 +2,20 @@ import base64
 import io
 import json
 import os
+import re
 import tempfile
 from datetime import timedelta
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.db import connection
 from django.test import Client, TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
-from . import gemini, photos, usage
+from . import gemini, library, photos, usage
 from .models import Message, Photo, Room, Setting, photo_storage
 
 URL = "/api/anbujang/messages/"
@@ -84,7 +87,7 @@ class MessagesApiTests(TestCase):
     def test_success(self):
         depth = len(connection.savepoint_ids)
 
-        def fake(text, history, is_group, photo):
+        def fake(text, history, is_group, photo, material):
             # 답을 만들 때 이미 저장되어 있고, 트랜잭션을 잡고 있지 않다
             self.assertEqual(Message.objects.get().status, "pending")
             self.assertEqual(len(connection.savepoint_ids), depth)
@@ -665,7 +668,6 @@ class GeminiTests(TestCase):
         self.assertEqual(len(gemini.clean_reply("가" * 900)), 500)
 
     def test_group_prompt_does_not_say_daepyonim(self):
-        from types import SimpleNamespace
         reply = SimpleNamespace(text="네.", usage_metadata=None)
         with patch("google.genai.models.Models.generate_content", return_value=reply) as call:
             gemini.ask("안녕")
@@ -677,7 +679,6 @@ class GeminiTests(TestCase):
         self.assertNotIn("상대를 '대표님'", group)
 
     def test_photo_goes_with_the_last_message(self):
-        from types import SimpleNamespace
         reply = SimpleNamespace(text="네.", usage_metadata=None)
         with patch("google.genai.models.Models.generate_content", return_value=reply) as call:
             gemini.ask("이게 뭐야", [("앞", "답")], photo=b"jpeg")
@@ -702,3 +703,126 @@ class GeminiTests(TestCase):
                 with self.assertRaises(gemini.GeminiError) as cm:
                     gemini.ask("안녕", [("앞", "답")])
             self.assertEqual(cm.exception.code, code)
+
+
+class LibraryTests(TestCase):
+    """studynamu 자료 찾기"""
+
+    @classmethod
+    def setUpTestData(cls):
+        from exam.models import Exam, Question, Subject
+        from glossary.models import Term
+        from practice.models import Book, Chapter, ChapterContent
+
+        user = get_user_model().objects.create_user("writer", is_staff=True)
+        subject = Subject.objects.create(name="수목해충학", code=2)
+        for word, content in (
+            ("솔나방", "소나무류의 잎을 먹는 나방입니다.\n* **월동태**: 5령 유충으로 겨울을 납니다."),
+            ("월동태", "해충이 겨울을 나는 모습을 말합니다."),
+            ("이식", "나무를 옮겨 심는 일입니다.\n1. 이식의 적기\n이른 봄이 가장 좋습니다."),
+            ("기주", "해충이 먹고 사는 식물입니다."),
+            ("감사", "감사는 해충 이름이 아닙니다."),
+            ("pH", "산도를 나타내는 값입니다."),
+        ):
+            Term.objects.create(word=word, content=content)
+        chapter = Chapter.objects.create(
+            book=Book.objects.create(name="해충학", subject="수목해충학"), code="7.1.31", title="솔나방"
+        )
+        ChapterContent.objects.create(
+            chapter=chapter, author=user,
+            content="<script>alert('솔나방')</script><figure><figcaption>사진: 아무개 솔나방 CC BY 4.0"
+            "</figcaption></figure><p>솔나방은 <b>5령 유충</b>으로 나무껍질 밑에서 월동합니다.</p>",
+        )
+        exam = Exam.objects.create(round_number=12)
+        blank = {f"choice{n}": f"보기{n}" for n in range(1, 6)}
+        Question.objects.create(**{
+            **blank, "exam": exam, "subject": subject, "number": 31, "answer": [2],
+            "content": "솔나방의 월동태는?", "choice2": "유충",
+            "general_chat": "회원이 고친 해설", "choice_notes": {"2": "5령 유충으로 월동합니다."},
+        })
+        Question.objects.create(
+            exam=exam, subject=subject, number=32, answer=[1],
+            content="Phytophthora 의 유전물질이 식물에 들어가는 병은?", **blank,
+        )
+
+    def names(self, question, previous=""):
+        return library.search(question, previous).sources
+
+    def test_finds_term_chapter_and_question(self):
+        found = library.search("안부장, 솔나방 월동태가 뭐야?")
+        self.assertEqual(set(found.sources), {
+            "기본서 7.1.31 솔나방", "용어 사전 솔나방", "용어 사전 월동태", "기출 12회 31번",
+        })
+        self.assertIn("정답 2번: 유충", found.text)
+        self.assertIn("5령 유충으로 나무껍질", found.text)
+        for hidden in ("alert", "CC BY", "<b>", "**", "회원이 고친 해설"):
+            self.assertNotIn(hidden, found.text)
+        self.assertLessEqual(len(found.text), library.MAX_TOTAL)
+
+    def test_everyday_talk_gets_nothing(self):
+        for text in ("안부장 안녕하세요", "감사합니다", "경기주변 맛집", "김치찌개 끓이는 법", "나무", "", "😀"):
+            with self.subTest(text=text):
+                self.assertEqual(library.search(text).text, "")
+
+    def test_everyday_words_and_headings(self):
+        found = library.search("소나무 언제 옮겨 심어?")
+        self.assertEqual(found.sources, ["용어 사전 이식"])  # '유전물질이 식물에'는 걸리지 않는다
+        self.assertIn("이른 봄", found.text)
+
+    def test_short_english_word(self):
+        self.assertEqual(self.names("토양 pH가 뭐야"), ["용어 사전 pH"])
+
+    def test_follow_up_uses_previous_question(self):
+        self.assertIn("용어 사전 솔나방", self.names("그럼 방제는?", "솔나방이 뭐야"))
+        self.assertEqual(self.names("점심 뭐 먹지", "솔나방이 뭐야"), [])
+
+    def test_failure_means_no_material(self):
+        with patch("anbujang.library._collect", side_effect=RuntimeError("secret")):
+            with self.assertLogs("anbujang.library", "WARNING") as logs:
+                found = library.search("솔나방")
+        self.assertEqual((found.text, found.sources), ("", []))
+        self.assertNotIn("secret", str(logs.output))
+
+    def test_reads_no_member_data(self):
+        with CaptureQueriesContext(connection) as queries:
+            library.search("안부장, 솔나방 월동태가 뭐야?")
+        tables = set(re.findall(r'(?:FROM|JOIN) "(\w+)"', " ".join(q["sql"] for q in queries)))
+        self.assertEqual(tables, {
+            "glossary_term", "practice_chapter", "practice_chaptercontent",
+            "exam_question", "exam_exam", "auth_user",
+        })
+        # 회원 표는 글쓴이가 관리자인지 가릴 때만 쓴다
+        users = set(re.findall(r'"auth_user"\."(\w+)"', " ".join(q["sql"] for q in queries)))
+        self.assertEqual(users, {"id", "is_staff"})
+
+    def test_ignores_chapters_written_by_members(self):
+        get_user_model().objects.update(is_staff=False)
+        self.assertNotIn("기본서 7.1.31 솔나방", self.names("솔나방이 뭐야"))
+
+    @override_settings(ANBUJANG_KEY=KEY, ANBUJANG_MODEL="fake-model")
+    def test_answer_uses_and_records_material(self):
+        Room.objects.create(name=FRIEND, reply_allowed=True)
+        body = {
+            "client_id": "lib", "room": FRIEND, "sender": FRIEND, "text": "솔나방 {월동태}",
+            "sent_at": 1798727000123, "is_group": False,
+        }
+        with patch("anbujang.gemini.ask", return_value=gemini.Answer("네", 1, 1)) as ask:
+            response = self.client.post(
+                URL, json.dumps(body), content_type="application/json",
+                headers={"X-Anbujang-Key": KEY},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("sources", response.json())
+        self.assertIn("5령 유충", ask.call_args.kwargs["material"])
+        message = Message.objects.get()
+        self.assertIn("용어 사전 솔나방", message.sources)
+        self.assertIsNotNone(message.search_ms)
+
+    @override_settings(GEMINI_API_KEY="k", ANBUJANG_MODEL="fake-model")
+    def test_prompt_says_whether_material_was_found(self):
+        reply = SimpleNamespace(text="네", usage_metadata=None, candidates=[])
+        with patch("google.genai.models.Models.generate_content", return_value=reply) as call:
+            gemini.ask("안녕")
+            self.assertIn("찾지 못했습니다", call.call_args.kwargs["config"].system_instruction)
+            gemini.ask("안녕", material="자료 {글}")
+            self.assertIn("자료 {글}", call.call_args.kwargs["config"].system_instruction)

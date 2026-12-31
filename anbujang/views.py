@@ -4,7 +4,7 @@ POST /api/anbujang/messages/  카톡 글을 받아 답을 돌려준다
 GET  /api/anbujang/rooms/     방 목록을 준다
 POST /api/anbujang/rooms/seen/  알림이 온 방을 알려 온다(꺼진 채로 등록)
 
-다른 앱에 기대지 않으므로
+다른 앱에 기대는 곳은 자료를 찾는 library.py 뿐이므로
 나중에 서브도메인으로 떼어 낼 때 이 앱 폴더와 ANBUJANG_* 설정만 옮기면 된다.
 """
 
@@ -22,7 +22,7 @@ from django.utils.crypto import constant_time_compare
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 
-from . import gemini, photos, usage
+from . import gemini, library, photos, usage
 from .models import Message, Room, Setting
 
 logger = logging.getLogger(__name__)
@@ -353,9 +353,18 @@ def _said(message):
 def _answer(message, jpeg=None):
     message.model_name = settings.ANBUJANG_MODEL
     started = time.monotonic()
+    history = _history(message)
+    previous = history[-1][0] if history else ""
+    material = library.search(message.text, previous)
+    message.sources = material.sources
+    message.search_ms = material.ms
     try:
         answer = gemini.ask(
-            _said(message), _history(message), message.room.is_group, photo=jpeg
+            _said(message),
+            history,
+            message.room.is_group,
+            photo=jpeg,
+            material=material.text,
         )
     except Exception as e:
         code = e.code if isinstance(e, gemini.GeminiError) else "internal"
@@ -363,7 +372,10 @@ def _answer(message, jpeg=None):
         message.status = Message.Status.FAILED
         message.elapsed_ms = int((time.monotonic() - started) * 1000)
         message.save(
-            update_fields=["error_code", "status", "elapsed_ms", "model_name"]
+            update_fields=[
+                "error_code", "status", "elapsed_ms", "model_name",
+                "sources", "search_ms",
+            ]
         )
         logger.warning(
             "anbujang: 답 만들기 실패 id=%s code=%s", message.pk, message.error_code
@@ -379,6 +391,6 @@ def _answer(message, jpeg=None):
     message.save(
         update_fields=[
             "reply", "input_tokens", "output_tokens", "status",
-            "replied_at", "elapsed_ms", "model_name",
+            "replied_at", "elapsed_ms", "model_name", "sources", "search_ms",
         ]
     )

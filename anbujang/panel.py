@@ -12,7 +12,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
-from . import gemini, usage, views
+from . import gemini, library, usage, views
 from .models import Message, Photo, Room, Setting
 
 PAGE_SIZE = 20
@@ -60,6 +60,7 @@ def index(request):
         ],
         "page": Paginator(rows, PAGE_SIZE).get_page(request.GET.get("page")),
         "failed_only": failed_only,
+        "material_chars": library.MAX_TOTAL,
         "server_rate": views.RATE_LIMIT,
         "history_turns": views.HISTORY_TURNS,
         "max_text": views.MAX_TEXT_LENGTH,
