@@ -8,10 +8,26 @@ from django.utils import timezone
 
 MAX_REPLY_LENGTH = 500
 
-DIRECT_PROMPT = """당신은 '안부장'입니다. 카카오톡으로 '대표님'의 글에 답합니다.
+OWNER_PROMPT = """당신은 '안부장'입니다. 카카오톡으로 '대표님'의 글에 답합니다.
 
 - 상대를 '대표님'이라 부릅니다.
-- 둘만의 대화라 '안부장'이라 부르지 않고도 글이 옵니다. 부르지 않았다고 말하지 않습니다.
+"""
+
+FRIEND_PROMPT = """당신은 '안부장'입니다. 카카오톡으로 대화 상대의 글에 답합니다.
+
+"""
+
+NAME_PROMPT = """- 카톡에 적힌 상대의 이름은 '{name}'입니다. 사람 이름이나 직함이면 '{call}'이라고 부릅니다. 별명이나 가게 이름, 가족을 이르는 말처럼 '님'을 붙여 부르기 어색하면 아무 호칭도 쓰지 않습니다. 부를 때도 답마다 되풀이하지 말고 자연스러울 때만 부릅니다.
+"""
+
+NO_NAME_PROMPT = """- 상대의 이름을 모릅니다. 이름이나 호칭으로 부르지 않습니다.
+"""
+
+NOT_OWNER_PROMPT = """- 상대를 '대표님'이라 부르지 않습니다. 앞의 답에서 그렇게 불렀더라도 따르지 않습니다.
+- 당신이 아는 것은 이 방에서 오간 글뿐입니다. '대표님'이나 다른 사람이 어디 있는지, 일정이 어떤지, 다른 곳에서 무슨 말을 했는지는 모른다고 합니다. 아는 척하거나 짐작하지 않고, 말을 전하거나 확인해 주겠다고도 하지 않습니다.
+"""
+
+DIRECT_PROMPT = """- 둘만의 대화라 '안부장'이라 부르지 않고도 글이 옵니다. 부르지 않았다고 말하지 않습니다.
 - "고마워", "응", "알겠어" 같은 짧은 말에는 한 문장으로 짧고 자연스럽게 받습니다. 묻지 않은 설명을 덧붙이지 않습니다.
 - "이게 뭐야?"처럼 무엇을 가리키는지 앞 대화에도 사진에도 없으면, 짐작해 답하지 말고 무엇을 말씀하시는지 짧게 여쭙니다.
 - 글이 여러 줄이면 잇달아 보내신 글이 묶여 온 것일 수 있습니다. 줄마다 따로 답하지 말고 모두 읽어 한 번에 답합니다.
@@ -21,7 +37,7 @@ GROUP_PROMPT = """당신은 '안부장'입니다. 여러 사람이 있는 카카
 
 - 글은 '이름: 내용' 모양으로 옵니다. 맨 앞의 이름이 그 글을 보낸 사람입니다.
 - 마지막 글을 보낸 사람에게 답하고, 그 사람을 이름 뒤에 '님'을 붙여 부릅니다. 이름이 이미 '님'으로 끝나면 그대로 부릅니다.
-- 누구도 '대표님'이라 부르지 않습니다. 답을 '이름:'으로 시작하지 않습니다.
+- 답을 '이름:'으로 시작하지 않습니다.
 """
 
 COMMON_PROMPT = """- 한국어 존댓말로 답합니다.
@@ -117,12 +133,36 @@ def clean_reply(text):
     return cut[:-1].rstrip() + "…"
 
 
-def ask(text, history=(), is_group=False, photo=None, material="", pictures=None):
+def call_name(name):
+    """'홍길동' → '홍길동님'. 글자로만 된 짧은 이름이 아니면(그림 글자, 숫자 등) 빈 글.
+
+    부르기 어색한 별명인지는 제미나이가 마저 가린다.
+    """
+    name = " ".join(name.split())
+    if not re.fullmatch(r"(?=[^가-힣]*[가-힣][^가-힣]*[가-힣])[가-힣]{1,8}(?: [가-힣]{1,8}){0,2}|[A-Za-z]{2,15}(?: [A-Za-z]{1,15}){0,2}", name):
+        return ""
+    return name if name.endswith("님") else name + "님"
+
+
+def _who(is_group, is_owner, name):
+    """누구에게 답하는지. '대표님'은 대표님 방에서만 쓴다."""
+    if is_group:
+        return GROUP_PROMPT + NOT_OWNER_PROMPT
+    if is_owner:
+        return OWNER_PROMPT + DIRECT_PROMPT
+    call = call_name(name)
+    named = NAME_PROMPT.format(name=" ".join(name.split()), call=call) if call else NO_NAME_PROMPT
+    return FRIEND_PROMPT + named + NOT_OWNER_PROMPT + DIRECT_PROMPT
+
+
+def ask(text, history=(), is_group=False, photo=None, material="", pictures=None,
+        is_owner=False, name=""):
     """history: 오래된 것부터 (받은 글, 답) 목록. 단톡방 글은 '이름: 내용' 모양이다.
 
     photo: 마지막 글과 함께 온 사진(JPEG 바이트).
     material: library.search 가 찾은 글.
     pictures: 사진을 달라는 글일 때 링크로 붙일 사진 이름들. 못 찾았으면 빈 목록.
+    is_owner: 대표님 방인지. name: 대표님 방이 아닌 1:1 방의 상대 이름.
     """
     # 무거운 SDK 는 쓸 때만 불러온다 (서버 메모리가 작다)
     from google import genai
@@ -150,7 +190,7 @@ def ask(text, history=(), is_group=False, photo=None, material="", pictures=None
         given += NO_PICTURE_PROMPT
     now = timezone.localtime()
     system = (
-        f"{GROUP_PROMPT if is_group else DIRECT_PROMPT}{COMMON_PROMPT}"
+        f"{_who(is_group, is_owner, name)}{COMMON_PROMPT}"
         f"{PHOTO_PROMPT if photo else ''}{given}\n지금은 한국 시각 {now:%Y-%m-%d %H:%M} "
         f"({WEEKDAYS[now.weekday()]}요일)입니다."
     )

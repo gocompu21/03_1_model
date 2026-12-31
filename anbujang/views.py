@@ -384,13 +384,17 @@ def _make_reply(message, jpeg):
     material = library.search(message.text, previous)
     message.sources = material.sources
     message.search_ms = material.ms
+    room = message.room
+    is_owner = Setting.load().is_owner(room)
     answer = gemini.ask(
         _said(message),
         history,
-        message.room.is_group,
+        room.is_group,
         photo=jpeg,
         material=material.text,
         pictures=found.names if found.asked else None,
+        is_owner=is_owner,
+        name="" if is_owner or room.is_group else room.name,
     )
     message.reply = answer.text
     message.input_tokens = answer.input_tokens

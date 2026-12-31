@@ -18,6 +18,11 @@ class Setting(models.Model):
         default=100,
         validators=[MinValueValidator(1), MaxValueValidator(1000)],
     )
+    # 이 방에서만 상대를 '대표님'이라 부른다. 비어 있으면 모두 이름으로 부른다
+    owner_room = models.ForeignKey(
+        "Room", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="+", verbose_name="대표님 방",
+    )
 
     class Meta:
         verbose_name = "설정"
@@ -26,6 +31,9 @@ class Setting(models.Model):
     @classmethod
     def load(cls):
         return cls.objects.get_or_create(pk=1)[0]
+
+    def is_owner(self, room):
+        return not room.is_group and room.pk == self.owner_room_id
 
 
 class ActiveRooms(models.QuerySet):
