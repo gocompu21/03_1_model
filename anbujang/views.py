@@ -1,0 +1,228 @@
+"""안부장 폰의 앱이 보낸 카톡 글을 받아 답을 돌려준다.
+
+POST /api/anbujang/messages/ 하나뿐이다. 다른 앱에 기대지 않으므로
+나중에 서브도메인으로 떼어 낼 때 이 앱 폴더와 ANBUJANG_* 설정만 옮기면 된다.
+"""
+
+import json
+import logging
+import time
+from datetime import datetime, timedelta, timezone as dt_timezone
+
+from django.conf import settings
+from django.db import transaction
+from django.http import JsonResponse
+from django.utils import timezone
+from django.utils.crypto import constant_time_compare
+from django.views.decorators.csrf import csrf_exempt
+
+from . import gemini
+from .models import Message, Room
+
+logger = logging.getLogger(__name__)
+
+MAX_BODY_BYTES = 32 * 1024
+MAX_TEXT_LENGTH = 2000
+MAX_NAME_LENGTH = 100
+RATE_LIMIT = 10  # 방마다 1분에 받는 건수
+RATE_WINDOW = timedelta(minutes=1)
+MAX_RUNNING = 2  # 워커 3개 중 하나는 늘 사이트 몫으로 남긴다
+STALE_AFTER = timedelta(seconds=60)  # 이보다 오래된 '만드는 중'은 끊긴 것으로 본다
+MAX_ATTEMPTS = 3  # 실패한 글 하나를 다시 물어보는 횟수
+HISTORY_TURNS = 6
+
+
+class ApiError(Exception):
+    def __init__(self, status, code):
+        super().__init__(code)
+        self.status = status
+        self.code = code
+
+
+@csrf_exempt
+def messages(request):
+    try:
+        message = _handle(request)
+    except ApiError as e:
+        response = JsonResponse({"ok": False, "error": e.code}, status=e.status)
+        if e.status == 405:
+            response["Allow"] = "POST"
+        return response
+    except Exception as e:
+        # 원문에는 글 내용이 섞일 수 있어 종류만 남긴다
+        logger.error("anbujang: 처리 실패 (%s)", type(e).__name__)
+        return JsonResponse({"ok": False, "error": "server_error"}, status=500)
+    return JsonResponse(
+        {"ok": True, "reply": message.reply, "message_id": message.pk},
+        json_dumps_params={"ensure_ascii": False},
+    )
+
+
+def _handle(request):
+    if request.method != "POST":
+        raise ApiError(405, "method_not_allowed")
+    _check_key(request)
+    data = _parse(request)
+    room = _allowed_room(data)
+    message, needs_answer = _receive(room, data)
+    if needs_answer:
+        _answer(message)
+    return message
+
+
+def _check_key(request):
+    expected = settings.ANBUJANG_KEY
+    given = request.headers.get("X-Anbujang-Key", "")
+    if not expected or not constant_time_compare(given, expected):
+        raise ApiError(401, "unauthorized")
+
+
+def _parse(request):
+    try:
+        length = int(request.META.get("CONTENT_LENGTH") or 0)
+    except ValueError:
+        raise ApiError(400, "invalid_request")
+    if length > MAX_BODY_BYTES:
+        raise ApiError(400, "too_large")
+    try:
+        data = json.loads(request.body)
+    except (ValueError, RecursionError):
+        raise ApiError(400, "invalid_json")
+    if not isinstance(data, dict):
+        raise ApiError(400, "invalid_json")
+
+    clean = {
+        "client_id": _string(data, "client_id", 100),
+        "room": _string(data, "room", MAX_NAME_LENGTH),
+        "sender": _string(data, "sender", MAX_NAME_LENGTH),
+        "text": _string(data, "text", MAX_TEXT_LENGTH),
+    }
+
+    sent_at = data.get("sent_at")
+    if type(sent_at) is not int:
+        raise ApiError(400, "invalid_sent_at")
+    try:
+        clean["sent_at"] = datetime.fromtimestamp(sent_at / 1000, tz=dt_timezone.utc)
+    except (ValueError, OverflowError, OSError):
+        raise ApiError(400, "invalid_sent_at")
+
+    if type(data.get("is_group")) is not bool:
+        raise ApiError(400, "invalid_is_group")
+    clean["is_group"] = data["is_group"]
+    return clean
+
+
+def _string(data, name, max_length):
+    value = data.get(name)
+    if not isinstance(value, str) or not value.strip() or len(value) > max_length:
+        raise ApiError(400, f"invalid_{name}")
+    try:
+        value.encode("utf-8")  # 짝이 깨진 이모지는 DB 에 넣을 수 없다
+    except UnicodeEncodeError:
+        raise ApiError(400, f"invalid_{name}")
+    if "\x00" in value:
+        raise ApiError(400, f"invalid_{name}")
+    return value
+
+
+def _allowed_room(data):
+    """허용된 1:1 방에서 그 상대가 보낸 글만 받는다(1:1 방 이름은 상대 이름이다)."""
+    if data["is_group"] or data["sender"] != data["room"]:
+        raise ApiError(403, "room_not_allowed")
+    room = Room.objects.filter(
+        name=data["room"], is_group=False, reply_allowed=True
+    ).first()
+    if room is None:
+        raise ApiError(403, "room_not_allowed")
+    return room
+
+
+def _receive(room, data):
+    """글을 저장한다. (메시지, 새로 답을 만들어야 하는지)를 돌려준다.
+
+    짧은 트랜잭션으로 끝낸다. 제미나이는 이 밖에서 부른다.
+    """
+    with transaction.atomic():
+        # 방을 잠가 같은 글이 겹쳐 들어와도 한 번만 처리한다
+        Room.objects.select_for_update().get(pk=room.pk)
+        now = timezone.now()
+        message = Message.objects.filter(client_id=data["client_id"]).first()
+        if message is not None:
+            if message.room_id != room.pk:
+                raise ApiError(400, "invalid_client_id")
+            if message.status == Message.Status.DONE:
+                return message, False
+            if (
+                message.status == Message.Status.PENDING
+                and message.started_at > now - STALE_AFTER
+            ):
+                raise ApiError(409, "in_progress")
+            if message.attempts >= MAX_ATTEMPTS:
+                raise ApiError(502, "ai_failed")
+
+        recent = Message.objects.filter(room=room, started_at__gt=now - RATE_WINDOW)
+        if recent.count() >= RATE_LIMIT:
+            raise ApiError(429, "rate_limited")
+        running = Message.objects.filter(
+            status=Message.Status.PENDING, started_at__gt=now - STALE_AFTER
+        )
+        if running.count() >= MAX_RUNNING:
+            raise ApiError(429, "busy")
+
+        if message is None:
+            message = Message.objects.create(
+                room=room,
+                client_id=data["client_id"],
+                sender=data["sender"],
+                text=data["text"],
+                sent_at=data["sent_at"],
+                started_at=now,
+            )
+        else:
+            message.status = Message.Status.PENDING
+            message.started_at = now
+            message.attempts += 1
+            message.error_code = ""
+            message.save(
+                update_fields=["status", "started_at", "attempts", "error_code"]
+            )
+        return message, True
+
+
+def _history(message):
+    rows = Message.objects.filter(
+        room=message.room, status=Message.Status.DONE, pk__lt=message.pk
+    ).order_by("-pk")[:HISTORY_TURNS]
+    return [(m.text, m.reply) for m in reversed(rows)]
+
+
+def _answer(message):
+    message.model_name = settings.ANBUJANG_MODEL
+    started = time.monotonic()
+    try:
+        answer = gemini.ask(message.text, _history(message))
+    except Exception as e:
+        code = e.code if isinstance(e, gemini.GeminiError) else "internal"
+        message.error_code = code[:50]
+        message.status = Message.Status.FAILED
+        message.elapsed_ms = int((time.monotonic() - started) * 1000)
+        message.save(
+            update_fields=["error_code", "status", "elapsed_ms", "model_name"]
+        )
+        logger.warning(
+            "anbujang: 답 만들기 실패 id=%s code=%s", message.pk, message.error_code
+        )
+        raise ApiError(502, "ai_failed") from None
+
+    message.reply = answer.text
+    message.input_tokens = answer.input_tokens
+    message.output_tokens = answer.output_tokens
+    message.status = Message.Status.DONE
+    message.replied_at = timezone.now()
+    message.elapsed_ms = int((time.monotonic() - started) * 1000)
+    message.save(
+        update_fields=[
+            "reply", "input_tokens", "output_tokens", "status",
+            "replied_at", "elapsed_ms", "model_name",
+        ]
+    )

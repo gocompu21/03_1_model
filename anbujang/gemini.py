@@ -1,0 +1,108 @@
+"""제미나이로 카톡 답을 만든다."""
+
+import re
+from dataclasses import dataclass
+
+from django.conf import settings
+from django.utils import timezone
+
+MAX_REPLY_LENGTH = 500
+
+SYSTEM_PROMPT = """당신은 '안부장'입니다. 카카오톡으로 '대표님'의 글에 답합니다.
+
+- 상대를 '대표님'이라 부르고, 한국어 존댓말로 답합니다.
+- 카톡에 맞게 짧게 씁니다. 대개 2~5문장, 아무리 길어도 500자를 넘지 않습니다.
+- 마크다운 기호(별표, 샵, 백틱, 표, 글머리표)를 쓰지 않고 보통 문장으로 씁니다.
+- 모르는 것은 모른다고 합니다. 지금의 날씨나 뉴스처럼 확인할 수 없는 것은 확인할 수 없다고 합니다.
+- 당신은 이 대화에서 글로 답하는 일만 할 수 있습니다. 파일을 고치거나, 연락하거나, 예약하거나, 알림을 맞추는 일은 할 수 없습니다. 하지 않은 일을 했다고 하거나 하겠다고 약속하지 않습니다.
+"""
+
+WEEKDAYS = "월화수목금토일"
+
+
+class GeminiError(Exception):
+    """code 만 밖으로 나간다. 원문은 담지 않는다."""
+
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
+@dataclass
+class Answer:
+    text: str
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+
+
+def clean_reply(text):
+    """남은 마크다운 기호를 걷어 내고 길이를 맞춘다."""
+    text = (text or "").replace("\x00", "")
+    text = re.sub(r"\*\*(.+?)\*\*", r"\1", text, flags=re.S)
+    text = re.sub(r"^\s{0,3}#{1,6}\s+", "", text, flags=re.M)
+    text = re.sub(r"^[ \t]*[*\-•][ \t]+", "", text, flags=re.M)
+    text = re.sub(r"`+", "", text)
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    if len(text) <= MAX_REPLY_LENGTH:
+        return text
+    cut = text[:MAX_REPLY_LENGTH]
+    # 되도록 문장이 끝난 자리에서 자른다
+    ends = [m.end() for m in re.finditer(r"[.!?](?=\s|$)", cut)]
+    if ends and ends[-1] >= MAX_REPLY_LENGTH // 2:
+        return cut[: ends[-1]]
+    return cut[:-1].rstrip() + "…"
+
+
+def ask(text, history=()):
+    """history: 오래된 것부터 (받은 글, 답) 목록."""
+    # 무거운 SDK 는 쓸 때만 불러온다 (서버 메모리가 작다)
+    from google import genai
+    from google.genai import errors, types
+
+    if not settings.GEMINI_API_KEY:
+        raise GeminiError("gemini_not_configured")
+
+    contents = []
+    for question, reply in history:
+        contents.append(types.Content(role="user", parts=[types.Part(text=question)]))
+        contents.append(types.Content(role="model", parts=[types.Part(text=reply)]))
+    contents.append(types.Content(role="user", parts=[types.Part(text=text)]))
+
+    now = timezone.localtime()
+    system = (
+        f"{SYSTEM_PROMPT}\n지금은 한국 시각 {now:%Y-%m-%d %H:%M} "
+        f"({WEEKDAYS[now.weekday()]}요일)입니다."
+    )
+
+    try:
+        with genai.Client(
+            api_key=settings.GEMINI_API_KEY,
+            http_options=types.HttpOptions(timeout=settings.ANBUJANG_TIMEOUT * 1000),
+        ) as client:
+            response = client.models.generate_content(
+                model=settings.ANBUJANG_MODEL,
+                contents=contents,
+                config=types.GenerateContentConfig(
+                    system_instruction=system,
+                    max_output_tokens=2048,
+                    thinking_config=types.ThinkingConfig(thinking_level="low"),
+                ),
+            )
+        reply = clean_reply(response.text)
+        usage = response.usage_metadata
+    except errors.APIError as e:
+        raise GeminiError(f"gemini_http_{e.code}") from None
+    except Exception as e:
+        kind = "timeout" if "timeout" in type(e).__name__.lower() else "error"
+        raise GeminiError(f"gemini_{kind}") from None
+
+    if not reply:
+        raise GeminiError("gemini_empty")
+
+    if usage is None:
+        return Answer(reply)
+    return Answer(
+        reply,
+        usage.prompt_token_count,
+        (usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0),
+    )

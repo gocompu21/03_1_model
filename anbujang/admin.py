@@ -1,0 +1,41 @@
+from django.contrib import admin
+
+from .models import Message, Room
+
+
+class ReadOnlyAdmin(admin.ModelAdmin):
+    """보기만 한다. 고치거나 지우지 못한다."""
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(Room)
+class RoomAdmin(ReadOnlyAdmin):
+    list_display = ("name", "is_group", "reply_allowed", "created_at")
+
+
+@admin.register(Message)
+class MessageAdmin(ReadOnlyAdmin):
+    list_display = (
+        "received_at", "room", "sender", "text_short", "reply_short",
+        "status", "elapsed_ms", "error_code",
+    )
+    list_filter = ("status", "room")
+    list_select_related = ("room",)
+    search_fields = ("text", "reply")
+    date_hierarchy = "received_at"
+
+    @admin.display(description="받은 글")
+    def text_short(self, obj):
+        return obj.text[:60]
+
+    @admin.display(description="답")
+    def reply_short(self, obj):
+        return obj.reply[:60]

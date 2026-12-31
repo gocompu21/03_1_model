@@ -49,6 +49,7 @@ urlpatterns = [
     path("lecture/", include("lecture.urls")),
     path("dashboard/", include("dashboard.urls")),
     path("poll/", include("poll.urls")),
+    path("api/anbujang/", include("anbujang.urls")),
 ]
 
 if settings.DEBUG:
