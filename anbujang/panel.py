@@ -105,8 +105,8 @@ def save_limit(request):
 def switch_room(request, pk):
     room = get_object_or_404(Room.objects.active(), pk=pk)
     on = request.POST.get("on")
-    if on == "1" and room.is_group and not _told(request):
-        messages.error(request, "켜지 않았습니다. 단톡방은 안내를 확인한 뒤에 켤 수 있습니다.")
+    if on == "1" and not room.reply_allowed and not _told(request):
+        messages.error(request, "켜지 않았습니다. 방은 안내를 확인한 뒤에 켤 수 있습니다.")
     elif on in ("0", "1"):
         room.reply_allowed = on == "1"
         if room.reply_allowed:
@@ -197,7 +197,7 @@ def restore_room(request, pk):
 
 
 def _told(request):
-    """단톡방을 켜기 전에 방 사람들에게 알리라는 안내를 확인했는지."""
+    """방을 켜면 무엇이 저장되고 구글로 가는지 안내를 확인했는지."""
     return request.POST.get("told") == "1"
 
 
@@ -205,9 +205,12 @@ def _room_data(request, room=None):
     form = RoomForm(request.POST)
     if form.is_valid():
         data = form.cleaned_data
-        already_on = room is not None and room.is_group and room.reply_allowed
-        if data["is_group"] and data["reply_allowed"] and not already_on and not _told(request):
-            messages.error(request, "저장하지 않았습니다. 단톡방은 안내를 확인한 뒤에 켤 수 있습니다.")
+        # 종류를 바꾸면 답하는 규칙이 달라지므로 켜져 있던 방도 다시 묻는다
+        already_on = (
+            room is not None and room.reply_allowed and room.is_group == data["is_group"]
+        )
+        if data["reply_allowed"] and not already_on and not _told(request):
+            messages.error(request, "저장하지 않았습니다. 방은 안내를 확인한 뒤에 켤 수 있습니다.")
             return None
         return data
     messages.error(request, "저장하지 않았습니다. 방 이름(100자까지)과 종류를 확인해 주세요.")

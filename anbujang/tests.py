@@ -519,7 +519,7 @@ class PanelTests(TestCase):
     def test_room_switch(self):
         url = f"{PANEL}rooms/{self.room.pk}/"
         for on, expected in (("0", False), ("x", False), ("1", True), ("1", True)):
-            self.client.post(url, {"on": on})
+            self.client.post(url, {"on": on, "told": "1"})
             self.room.refresh_from_db()
             self.assertEqual(self.room.reply_allowed, expected)
         self.assertEqual(self.client.post(f"{PANEL}rooms/999/", {"on": "1"}).status_code, 404)
@@ -533,7 +533,7 @@ class PanelTests(TestCase):
         room = Room.objects.get(name="모임 방")
         self.assertEqual((room.is_group, room.reply_allowed), (True, False))
         self.assertContains(self.send("rooms/add/", name="모임 방", is_group="1"), "이미 목록에 있습니다")
-        self.send("rooms/add/", name="모임 방", is_group="0", reply_allowed="on")  # 종류가 다르면 된다
+        self.send("rooms/add/", name="모임 방", is_group="0", reply_allowed="on", told="1")  # 종류가 다르면 된다
         self.assertEqual(Room.objects.count(), 3)
         for bad in ({"name": "", "is_group": "0"}, {"name": "가" * 101, "is_group": "0"},
                     {"name": "x", "is_group": "2"}, {"name": "x"}):
@@ -569,7 +569,7 @@ class PanelTests(TestCase):
         self.assertFalse(self.room.reply_allowed)
         for x in ("", "edit/", "delete/"):  # 지운 방은 켤 수 없다
             self.assertEqual(self.send(f"rooms/{self.room.pk}/{x}", on="1").status_code, 404)
-        r = self.send("rooms/add/", name=FRIEND, is_group="0", reply_allowed="on")
+        r = self.send("rooms/add/", name=FRIEND, is_group="0", reply_allowed="on", told="1")
         self.assertContains(r, "기록이 이어집니다")
         m.refresh_from_db()
         self.assertEqual((m.room_id, m.room.deleted_at, m.room.reply_allowed), (self.room.pk, None, True))
@@ -586,7 +586,10 @@ class PanelTests(TestCase):
         group.refresh_from_db()
         self.assertEqual((group.reply_allowed, group.is_new), (False, True))
         self.send(f"rooms/{group.pk}/", on="1", told="1")
-        self.send(f"rooms/{friend.pk}/", on="1")
+        self.assertContains(self.send(f"rooms/{friend.pk}/", on="1"), "켜지 않았습니다")
+        friend.refresh_from_db()
+        self.assertEqual((friend.reply_allowed, friend.is_new), (False, True))
+        self.send(f"rooms/{friend.pk}/", on="1", told="1")
         for room in (group, friend):
             room.refresh_from_db()
             self.assertEqual((room.reply_allowed, room.is_new), (True, False))
@@ -625,9 +628,38 @@ class PanelTests(TestCase):
         self.room.refresh_from_db()
         self.assertTrue(self.room.is_group and self.room.reply_allowed)
 
+    def test_direct_room_needs_confirmation(self):
+        on = {"is_group": "0", "reply_allowed": "on"}
+        self.assertContains(self.send("rooms/add/", name="친구", **on), "저장하지 않았습니다")
+        self.assertFalse(Room.objects.filter(name="친구").exists())
+        self.send("rooms/add/", name="친구", is_group="0")  # 꺼진 채로 넣는 것은 묻지 않는다
+        room = Room.objects.get(name="친구")
+        self.assertContains(self.send(f"rooms/{room.pk}/edit/", name="친구", **on), "저장하지 않았습니다")
+        self.send(f"rooms/{room.pk}/edit/", name="친구", told="1", **on)
+        room.refresh_from_db()
+        self.assertTrue(room.reply_allowed)
+        # 이미 켜진 방은 다시 묻지 않고, 끄는 것도 묻지 않는다
+        self.send(f"rooms/{room.pk}/edit/", name="친구2", **on)
+        self.send(f"rooms/{room.pk}/", on="1")
+        room.refresh_from_db()
+        self.assertEqual((room.name, room.reply_allowed), ("친구2", True))
+        self.send(f"rooms/{room.pk}/", on="0")
+        room.refresh_from_db()
+        self.assertFalse(room.reply_allowed)
+        # 켜진 단톡방을 1:1 로 바꾸면 이제 모든 글에 답하므로 묻는다
+        group = Room.objects.create(name="모임", is_group=True, reply_allowed=True)
+        self.assertContains(self.send(f"rooms/{group.pk}/edit/", name="모임", **on), "저장하지 않았습니다")
+
+    def test_guide_matches_call_rule(self):
+        r = self.client.get(PANEL)
+        self.assertContains(r, "부르지 않아도 모두 저장되고 구글로 넘어갑니다")
+        self.assertContains(r, "상대가 보내는 글마다 안부장이 답하고, 그 글은 저장되고 구글로 넘어갑니다")
+        for old in ("새 폰 앱", "지금 폰 앱", "안부장, 소나무", "알려줘 안부장"):
+            self.assertNotContains(r, old)
+
     def test_adding_found_room_by_hand(self):
         room = Room.objects.create(name="친구", is_new=True, auto_added=True)
-        r = self.send("rooms/add/", name="친구", is_group="0", reply_allowed="on")
+        r = self.send("rooms/add/", name="친구", is_group="0", reply_allowed="on", told="1")
         self.assertIn(room, r.context["rooms"])
         self.assertTrue(r.context["rooms"].get(pk=room.pk).reply_allowed)
 
@@ -1200,6 +1232,47 @@ class QualityReviewTests(PictureLinkTests):
             self.assertEqual(self.post("안부장 안녕", n, room=name, is_group=True).status_code, 200)
         Room.objects.filter(pk=room.pk).update(reply_allowed=False)
         self.assertEqual(self.post("안부장 안녕", 5, room="새 방", is_group=True).status_code, 403)
+
+
+class NoCallWordTests(PictureLinkTests):
+    """1:1 에서는 '안부장'을 부르지 않은 글도 온다"""
+
+    def test_pictures_same_without_call_word(self):
+        for text in (
+            "솔나방 사진 보여 줘", "이거 뭐야 솔나방 사진 좀", "미국 선녀벌레 사진 있어?", "장수하늘소 사진 보여줘",
+            "사진 보여줘", "솔나방 월동태가 뭐야", "고마워", "응", "이게 뭐야?", "사진 보냈어",
+        ):
+            with self.subTest(text=text):
+                expected = self.names(f"안부장 {text}")
+                self.assertEqual(self.names(text), expected)
+                self.assertEqual(self.names(f"안부장, {text}"), expected)
+
+    def test_several_lines_in_one_message(self):
+        self.assertEqual(self.names("솔나방이 뭐야\n사진도 보여줘"), ["솔나방"])
+        self.assertEqual(self.names("아니\n매미나방 사진 보여줘\n고마워"), ["매미나방"])
+        self.assertEqual(self.names("솔나방 사진 보여줘\n장수하늘소도"), ["솔나방"])
+        self.assertIsNone(self.names("응\n고마워"))
+
+    def test_material_same_without_call_word(self):
+        from glossary.models import Term
+
+        for word in ("솔나방", "월동태", "이식", "감사"):
+            Term.objects.create(word=word, content=f"{word} 설명입니다. 자세한 내용입니다.")
+        for text, expected in (
+            ("솔나방 월동태가 뭐야", {"용어 사전 솔나방", "용어 사전 월동태"}),
+            ("소나무 옮겨 심어도 돼?", {"용어 사전 이식"}),
+            ("솔나방이 뭐야\n월동태는?", {"용어 사전 솔나방", "용어 사전 월동태"}),
+            ("고마워", set()), ("감사합니다", set()), ("응", set()), ("이게 뭐야?", set()),
+        ):
+            for call in ("", "안부장 ", "안부장, "):
+                with self.subTest(text=text, call=call):
+                    self.assertEqual(set(library.search(call + text).sources), expected)
+        self.assertEqual(library.search("그럼 방제는?", "솔나방이 뭐야").sources, ["용어 사전 솔나방"])
+
+    def test_plain_words_get_answer_without_link(self):
+        for n, text in enumerate(("고마워", "응", "이게 뭐야?")):
+            self.assertEqual(self.post(text, n).json()["reply"], "송충이로 잘 알려져 있습니다.")
+        self.assertEqual(PhotoLink.objects.count(), 0)
 
 
 class WordJoinTests(TestCase):
