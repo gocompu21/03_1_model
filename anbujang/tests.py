@@ -1596,14 +1596,14 @@ class QuizTests(TestCase):
         reply = self.say("4번")
         self.assertIn("맞았습니다. 정답은 1번, 4번입니다", reply)
         self.assertIn("4번(정답): 4번 까닭입니다.", reply)
-        self.assertIn("'다음'이라고 하시면", reply)
+        self.assertTrue(reply.endswith("다음 문제로 갈까요? '해설'이라고 하시면 보기마다 설명해 드립니다."), reply)
         self.assertIn("[9회 39번", self.say("안부장, 다음 문제요"))  # 물음에 있는 것 먼저
         reply = self.say("③")
         self.assertIn("3번은 정답이 아닙니다. 정답은 2번입니다.", reply)
         self.assertIn("3번: 3번 까닭입니다.\n\n2번(정답): 2번 까닭입니다.", reply)
         self.assertIn("5번: 5번 까닭입니다.", self.say("해설"))
         self.assertIn("[10회 5번", self.say("다음"))  # 보기에만 있는 것은 나중에
-        self.assertEqual(self.say("정답"), "정답은 3번입니다.\n\n3번(정답): 3번 까닭입니다.\n\n" + quiz.LAST_HINT)
+        self.assertEqual(self.say("정답"), "정답은 3번입니다.\n\n3번(정답): 3번 까닭입니다.\n\n" + quiz.LAST_HINT + " " + quiz.NOTES_HINT)
         self.assertEqual(self.say("다음"), quiz.LAST_HINT)
         self.assertIn("10회 5번  매개충이", self.say("목록"))
         self.assertIn("[9회 39번 · 수목해충학 · 2/3]", self.say("9회 39번 보여 줘"))
@@ -1747,7 +1747,9 @@ class QuizTests(TestCase):
     def test_shortcut_words(self):
         for text, expected in (
             ("3", "answer_question"), ("3번이요", "answer_question"), ("안부장아 2번!", "answer_question"), ("다음 문제 주세요", "next_question"),
-            ("정답은?", "show_answer"), ("해설 좀", "show_explanation"), ("그만할래", "stop_quiz"), ("10회 5번", "find_questions"),
+            ("정답은?", "show_answer"), ("해설 좀", "show_explanation"), ("그만할래", "stop_quiz"), ("끝", "stop_quiz"),
+            ("포기", "show_answer"), ("모르겠다", "show_answer"), ("잘 모르겠어요", "show_answer"), ("몰라", "show_answer"),
+            ("모르겠는데 솔나방이 뭐야", None), ("끝났어?", None), ("10회 5번", "find_questions"),
             ("3번 같은데", None), ("다음 주에 봐", None), ("6번", None), ("설명해 줘 솔나방", None), ("12", None), ("", None),
         ):
             with self.subTest(text=text):

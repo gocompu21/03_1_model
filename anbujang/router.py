@@ -41,7 +41,8 @@ QUIZ_RULES = """- 기출이나 시험 문제를 내 달라, 뽑아 달라, 찾�
 
 ACTIVE = """지금 문제를 풀고 있습니다. 주제 '{label}', {total}개 가운데 {now}번째, {answered}. 방금 낸 문제: {stem}
 - 번호나 보기를 고르는 말이면 answer_question 입니다("음 세 번째 거", "3번 같은데", "2번 아니면 4번인데 4번"은 4). 보기에 없는 번호도 말한 그대로 넣습니다.
-- 답을 모르겠다거나 정답을 알려 달라면 show_answer, 왜 그런지·해설·보기 설명은 show_explanation, "하나 더", "넘어가"는 next_question, 그만하자면 stop_quiz 입니다.
+- 답을 모르겠다, 포기한다, 정답을 알려 달라는 말은 show_answer(포기는 그 문제만 포기하는 것이지 그만두는 것이 아닙니다), 왜 그런지·해설·보기 설명은 show_explanation, "하나 더", "넘어가"는 next_question, "그만", "끝", 이제 쉬자는 말은 stop_quiz 입니다.
+- 바로 앞에서 "다음 문제로 갈까요?"라고 물었고 "응", "네", "그래"처럼 받아들이면 next_question, 싫다고 하면 stop_quiz 입니다.
 - 새 주제를 말하며 문제를 달라면 find_questions 입니다. 같은 주제로 더 달라면 next_question 입니다.
 - 문제와 상관없는 인사나 물음은 그대로 talk, look_up, show_picture 입니다.
 """

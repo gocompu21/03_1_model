@@ -23,7 +23,8 @@ MAX_GROUPS, MAX_NAMES = 4, 6
 CHOICES = range(1, 6)
 SUBJECTS = ("수목병리학", "수목해충학", "수목생리학", "산림토양학", "수목관리학")
 GENERIC = {"기출", "기출문제", "문제", "시험", "시험문제", "나무의사", "나무", "수목", "안부장"}
-NEXT_HINT = "'다음'이라고 하시면 다음 문제를 드립니다."
+NEXT_HINT = "다음 문제로 갈까요?"
+NOTES_HINT = "'해설'이라고 하시면 보기마다 설명해 드립니다."
 LAST_HINT = "마지막 문제입니다. 다른 주제를 말씀하시면 또 찾아 드립니다."
 
 
@@ -46,8 +47,10 @@ SHORTCUTS = (
     (re.compile(rf"([1-5])\s*(?:번\s*{_END})?"), "answer_question"),
     (re.compile(rf"다음\s*(?:문제|거|것)?\s*{_END}"), "next_question"),
     (re.compile(rf"(?:정답|답)(?:은|이)?\s*{_END}"), "show_answer"),
+    (re.compile(r"포기(?:요|할래|할게|하자|합니다)?|(?:잘\s*)?(?:모르겠|몰라)(?:다|어|네|는데|습니다|요|어요|네요)?"), "show_answer"),
     (re.compile(rf"(?:해설|풀이|설명)\s*{_END}"), "show_explanation"),
     (re.compile(rf"(?:문제\s*)?목록\s*{_END}"), "list_questions"),
+    (re.compile(r"끝(?:낼래|내자|이요|입니다)?"), "stop_quiz"),
     (re.compile(rf"그만\s*(?:할래|하자|할게|풀래|풀게)?\s*{_END}"), "stop_quiz"),
 )
 # 뜻 판단이 실패했을 때, 문제를 달라는 말인지 어림잡는다
@@ -322,15 +325,16 @@ def _grade(state, question, chosen):
         picked = ", ".join(f"{n}번" for n in chosen)
         lines[0] = ("맞았습니다. " if right else f"{picked}은 정답이 아닙니다. ") + lines[0]
     show = [n for n in chosen if n not in answers] + (answers if len(answers) < 5 else chosen)
-    return _with_notes(state, question, lines[0], show, answers)
+    return _with_notes(state, question, lines[0], show, answers, NOTES_HINT)
 
 
 def _explain(state, question, _):
     return _with_notes(state, question, _answer_line(question), list(CHOICES), _answers(question))
 
 
-def _with_notes(state, question, head, numbers, answers):
+def _with_notes(state, question, head, numbers, answers, hint=""):
     tail = NEXT_HINT if state.position + 1 < len(state.question_ids) else LAST_HINT
+    tail = f"{tail} {hint}".strip()
     notes = question.choice_notes if isinstance(question.choice_notes, dict) else {}
     texts = {n: plain(notes.get(str(n))) for n in numbers}
     texts = {n: text for n, text in texts.items() if text}
