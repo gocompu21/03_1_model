@@ -691,7 +691,7 @@ class PanelTests(TestCase):
 
     def test_guide_matches_call_rule(self):
         r = self.client.get(PANEL)
-        self.assertContains(r, "부르지 않아도 모두 저장되고 구글로 넘어갑니다")
+        self.assertContains(r, "단톡방은 다른 분들의 글도 모두 저장됩니다")
         self.assertContains(r, "상대가 보내는 글마다 안부장이 답하고, 그 글은 저장되고 구글로 넘어갑니다")
         for old in ("새 폰 앱", "지금 폰 앱", "안부장, 소나무", "알려줘 안부장"):
             self.assertNotContains(r, old)
