@@ -829,7 +829,10 @@ class LibraryTests(TestCase):
             self.assertIn("자료 {글}", call.call_args.kwargs["config"].system_instruction)
 
 
-@override_settings(ANBUJANG_KEY=KEY, ANBUJANG_MODEL="fake-model", SITE_URL="https://site.test")
+@override_settings(
+    ANBUJANG_KEY=KEY, ANBUJANG_MODEL="fake-model", SITE_URL="https://site.test",
+    ANBUJANG_GROUP_PHOTO_LINKS=False,
+)
 class PictureLinkTests(TestCase):
     """studynamu 사진을 링크로 보내기"""
 
@@ -971,7 +974,30 @@ class PictureLinkTests(TestCase):
             self.assertEqual(self.post("솔나방 사진 보여줘", 2).status_code, 502)
         self.assertEqual(PhotoLink.objects.count(), 0)
 
-    def test_group_follow_up(self):
+    def test_group_gets_no_link_by_default(self):
+        Room.objects.create(name="모임", is_group=True, reply_allowed=True)
+        for n, text in enumerate(("안부장 솔나방 사진 보여줘", "안부장 장수하늘소 사진 보여줘")):
+            with self.subTest(text=text):
+                r = self.post(text, n, room="모임", is_group=True)
+                self.assertEqual(r.status_code, 200)
+                self.assertEqual(r.json()["reply"], "사진 링크는 1:1 방에서만 보내 드립니다.")
+        self.ask.assert_not_called()
+        self.assertEqual(PhotoLink.objects.count(), 0)
+        self.assertEqual(Message.objects.filter(status="done").count(), 2)
+        # 사진을 달라는 말이 아니면 단톡방에서도 그대로 답하고, 1:1 은 링크가 붙는다
+        self.assertIn("송충이", self.post("안부장 솔나방이 뭐야", 8, room="모임", is_group=True).json()["reply"])
+        self.assertIn("/anbujang/photo/", self.post("안부장 솔나방 사진 보여줘", 9).json()["reply"])
+
+    def test_panel_tells_group_rule(self):
+        self.client.force_login(get_user_model().objects.create_user("boss", is_staff=True))
+        self.assertContains(self.client.get("/dashboard/anbujang/"), "(1:1 방에서만)")
+        with override_settings(ANBUJANG_GROUP_PHOTO_LINKS=True):
+            r = self.client.get("/dashboard/anbujang/")
+        self.assertContains(r, "(1:1과 단톡방)")
+        self.assertNotContains(r, "1:1 방에서만")
+
+    @override_settings(ANBUJANG_GROUP_PHOTO_LINKS=True)
+    def test_group_follow_up_when_allowed(self):
         Room.objects.create(name="모임", is_group=True, reply_allowed=True)
         self.post("안부장 솔나방이 뭐야", 1, room="모임", is_group=True)
         self.assertIn("솔나방 사진 보기", self.post("안부장 사진도 보여줘", 2, room="모임", is_group=True).json()["reply"])

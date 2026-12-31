@@ -39,6 +39,7 @@ MAX_RUNNING = 2  # 워커 3개 중 하나는 늘 사이트 몫으로 남긴다
 STALE_AFTER = timedelta(seconds=60)  # 이보다 오래된 '만드는 중'은 끊긴 것으로 본다
 MAX_ATTEMPTS = 3  # 실패한 글 하나를 다시 물어보는 횟수
 HISTORY_TURNS = 6
+GROUP_PHOTO_REPLY = "사진 링크는 1:1 방에서만 보내 드립니다."
 LIMIT_REPLY = "오늘 답할 수 있는 양을 다 썼습니다. 내일 다시 불러 주세요."
 
 
@@ -356,8 +357,19 @@ def _answer(message, jpeg=None):
         (_said(m) + ("\n(사진을 함께 보냄)" if m.photo_id else ""), m.reply)
         for m in earlier
     ]
-    material = library.search(message.text, previous)
     found = pictures.find(message.text, previous, has_photo=jpeg is not None)
+    if found.asked and message.room.is_group and not settings.ANBUJANG_GROUP_PHOTO_LINKS:
+        # 제미나이에 묻지 않고 정한 말로만 답한다. 링크도 만들지 않는다
+        message.reply = GROUP_PHOTO_REPLY
+        message.model_name = ""
+        message.status = Message.Status.DONE
+        message.replied_at = timezone.now()
+        message.elapsed_ms = int((time.monotonic() - started) * 1000)
+        message.save(
+            update_fields=["reply", "model_name", "status", "replied_at", "elapsed_ms"]
+        )
+        return
+    material = library.search(message.text, previous)
     message.sources = material.sources
     message.search_ms = material.ms
     try:

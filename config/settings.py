@@ -75,6 +75,8 @@ ANBUJANG_KEY = os.getenv("ANBUJANG_KEY", "")
 ANBUJANG_MODEL = os.getenv("ANBUJANG_MODEL", "gemini-3.8-flash")
 ANBUJANG_PHOTO_DIR = os.getenv("ANBUJANG_PHOTO_DIR", str(BASE_DIR / "private" / "anbujang"))
 ANBUJANG_TIMEOUT = 20  # 초. gunicorn 제한(180초)보다 짧아야 한다
+# 단톡방에도 사진 링크를 보낼지. 켜려면 .env 에 ANBUJANG_GROUP_PHOTO_LINKS=1
+ANBUJANG_GROUP_PHOTO_LINKS = os.getenv("ANBUJANG_GROUP_PHOTO_LINKS", "0") == "1"
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
