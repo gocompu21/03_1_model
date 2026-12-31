@@ -32,6 +32,7 @@ def summary(since):
     return Message.objects.filter(started_at__gte=since).aggregate(
         done=Count("pk", filter=Q(status=Status.DONE)),
         failed=Count("pk", filter=Q(status=Status.FAILED)),
+        skipped=Count("pk", filter=Q(status=Status.SKIPPED)),
         limited=Count("pk", filter=Q(status=Status.LIMITED)),
         input_tokens=Sum("input_tokens", default=0),
         output_tokens=Sum("output_tokens", default=0),

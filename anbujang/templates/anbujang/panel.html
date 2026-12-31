@@ -182,7 +182,7 @@
                     <li>소나무 옮겨 심기 좋은 때가 언제야?</li>
                     <li>응애하고 진딧물 차이 좀 알려줘</li>
                 </ul>
-                <p><strong>단톡방에서는 '안부장'</strong>이라는 말을 넣어 주세요. 글 어디에 넣어도 됩니다. 이 말이 없으면 답하지 않습니다.</p>
+                <p><strong>단톡방에서는 '안부장'</strong>이라고 부르며 말해 주세요. 글 어디에 넣어도 됩니다. 이 말이 없으면 답하지 않습니다. 이 말이 있어도 안부장에게 하는 말이 아니라 안부장을 두고 나누는 이야기로 보이면 끼어들지 않습니다.</p>
                 <ul>
                     <li>안부장, 솔나방은 어떻게 겨울을 나?</li>
                 </ul>
@@ -209,6 +209,7 @@
                 <h3>3. 답이 안 올 때 차례로 볼 것</h3>
                 <ol>
                     <li>단톡방이면 글에 '안부장'이 들어 있는지 (1:1 방은 없어도 됩니다)</li>
+                    <li>단톡방이면 아래 '대화 기록'에 "답 안 함"으로 적혀 있는지. 부르신 것으로 보이지 않은 글이니 "안부장, ○○ 알려 줘"처럼 다시 불러 주세요</li>
                     <li>안부장 폰이 켜져 있고 인터넷이 되는지</li>
                     <li>안부장 폰에 그 채팅방이 열려 있지 않은지 (열려 있으면 알림이 오지 않습니다)</li>
                     <li>안부장 폰에서 카톡 알림과 그 방 알림이 켜져 있는지</li>
@@ -244,7 +245,7 @@
         <section class="card">
             <h2>방별 답장</h2>
             <p class="hint">켜져 있는 방에서만 답합니다. 꺼진 방의 글은 저장하지도, 답하지도 않습니다.</p>
-            <p class="warn">켜진 <strong>1:1 방</strong>은 상대가 보내는 글마다 답하고 그 글이 모두 저장됩니다. <strong>단톡방</strong>은 '안부장'을 부른 글에만 답합니다. 바꾸신 것은 폰 앱에 최대 5분 뒤 반영됩니다.</p>
+            <p class="warn">켜진 <strong>1:1 방</strong>은 상대가 보내는 글마다 답하고 그 글이 모두 저장됩니다. <strong>단톡방</strong>은 '안부장'을 불러 한 말에만 답합니다. 바꾸신 것은 폰 앱에 최대 5분 뒤 반영됩니다.</p>
             <div class="field">
                 <label for="room-search">방 이름 찾기</label>
                 <input type="text" id="room-search" autocomplete="off" placeholder="이름 일부를 적어 주세요">
@@ -291,7 +292,7 @@
 
             <dialog id="delete-{{ room.pk }}" aria-labelledby="delete-title-{{ room.pk }}">
                 <h3 id="delete-title-{{ room.pk }}">'{{ room.name }}' 방을 삭제할까요?</h3>
-                <p>목록에서 빠지고 답장이 멈춥니다. <strong>대화 기록은 지워지지 않습니다.</strong> '숨긴 방 보기'에서 되돌리거나 같은 방을 다시 추가하면 기록이 이어집니다. 알림이 또 와도 저절로 올라오지 않습니다.</p>
+                <p>목록에서 빠지고 답장이 멈춥니다. <strong>대화 기록은 지워지지 않습니다.</strong> '숨긴 방 보기'에서 되돌리거나 같은 방을 다시 추가하면 기록이 이어집니다. 알림이 또 와도 저절로 올라오지 않습니다. 다만 직접 추가하고 대화가 없었던 방은 알림이 오면 '새로 발견된 방'에 꺼진 채로 다시 올라옵니다.</p>
                 <form method="post" action="{% url 'anbujang_panel:delete_room' room.pk %}" class="dialog-buttons">
                     {% csrf_token %}
                     <button type="button" class="plain" data-close>취소</button>
@@ -463,7 +464,8 @@
                 <tbody>
                     <tr><td><strong>답한 것</strong><br><span class="hint">답을 폰에 돌려준 건수</span></td>{% for name, s in periods %}<td class="num">{{ s.done|intcomma }}건</td>{% endfor %}</tr>
                     <tr><td><strong>실패</strong><br><span class="hint">제미나이가 답을 주지 못한 건수</span></td>{% for name, s in periods %}<td class="num">{{ s.failed|intcomma }}건</td>{% endfor %}</tr>
-                    <tr><td><strong>상한 안내</strong><br><span class="hint">하루 상한을 넘어 "내일 다시"라고 답한 건수</span></td>{% for name, s in periods %}<td class="num">{{ s.limited|intcomma }}건</td>{% endfor %}</tr>
+                    <tr><td><strong>답 안 함</strong><br><span class="hint">단톡방에서 안부장에게 한 말이 아니라고 본 건수</span></td>{% for name, s in periods %}<td class="num">{{ s.skipped|intcomma }}건</td>{% endfor %}</tr>
+                    <tr><td><strong>상한 안내</strong><br><span class="hint">하루 상한을 넘은 건수. 1:1 방에는 "내일 다시"라고 답하고, 단톡방에는 답하지 않습니다</span></td>{% for name, s in periods %}<td class="num">{{ s.limited|intcomma }}건</td>{% endfor %}</tr>
                     <tr><td><strong>보낸 토큰</strong><br><span class="hint">토큰은 글자 양을 재는 단위로, 요금의 기준입니다. 질문과 앞 대화의 양</span></td>{% for name, s in periods %}<td class="num">{{ s.input_tokens|intcomma }}</td>{% endfor %}</tr>
                     <tr><td><strong>받은 토큰</strong><br><span class="hint">답과, 답을 생각하는 데 쓴 양</span></td>{% for name, s in periods %}<td class="num">{{ s.output_tokens|intcomma }}</td>{% endfor %}</tr>
                 </tbody>
@@ -474,8 +476,8 @@
             <h2>지금 규칙</h2>
             <table class="rules">
                 <tbody>
-                    <tr><th scope="row">답하는 방</th><td>{% for room in rooms %}{% if room.reply_allowed %}<div>{{ room.name }} ({% if room.is_group %}단톡방{% else %}1:1{% endif %})</div>{% endif %}{% endfor %}<span class="hint">1:1 방은 그 상대의 글에 모두, 단톡방은 누가 부르든 부른 글에만 답합니다.</span></td></tr>
-                    <tr><th scope="row">부르는 말</th><td>1:1 방은 없음, 단톡방은 '안부장'<br><span class="hint">단톡방에서는 글에 이 말이 있어야 답합니다. (폰 앱)</span></td></tr>
+                    <tr><th scope="row">답하는 방</th><td>{% for room in rooms %}{% if room.reply_allowed %}<div>{{ room.name }} ({% if room.is_group %}단톡방{% else %}1:1{% endif %})</div>{% endif %}{% endfor %}<span class="hint">1:1 방은 그 상대의 글에 모두, 단톡방은 누가 부르든 안부장에게 한 말에만 답합니다.</span></td></tr>
+                    <tr><th scope="row">부르는 말</th><td>1:1 방은 없음, 단톡방은 '안부장'<br><span class="hint">단톡방에서는 글에 이 말이 있어야 서버로 옵니다(폰 앱). 온 글이 안부장에게 한 말인지 제미나이가 먼저 보고, 아니거나 애매하면 답하지 않습니다.</span></td></tr>
                     <tr><th scope="row">부르는 이름</th><td>{% if owner_room %}{{ owner_room.name }} 방은 '대표님'{% else %}대표님 방이 정해져 있지 않음{% endif %}<br><span class="hint">다른 방에서는 이름에 '님'을 붙입니다. 거기서는 대표님의 일정이나 다른 대화를 아는 것처럼 말하지 않게 합니다.</span></td></tr>
                     <tr><th scope="row">하루 상한</th><td>{{ limit }}건<br><span class="hint">한국 시각 밤 12시 기준. 1:1 방의 "응", "고마워" 같은 짧은 글도 답하면 한 건입니다. 기출을 풀며 "3번", "다음"처럼 짧게 하신 말은 제미나이를 쓰지 않아 세지 않습니다. 맨 위에서 바꿀 수 있습니다.</span></td></tr>
                     <tr><th scope="row">1분 제한</th><td>서버 {{ server_rate }}건, 폰 앱 5건<br><span class="hint">폰 앱이 먼저 걸립니다. 넘은 글에는 답하지 않습니다. 잇달아 보내신 글은 묶어서 한 번에 답할 수 있습니다.</span></td></tr>
@@ -528,7 +530,7 @@
                 <div class="meta">
                     <span>{{ m.received_at|date:"Y-m-d H:i" }}</span>
                     <span>{{ m.room.name }}{% if m.room.deleted_at %} (숨긴 방){% endif %}</span>
-                    <span class="badge {% if m.status == 'done' %}on{% elif m.status == 'failed' %}bad{% else %}off{% endif %}">{{ m.get_status_display }}</span>
+                    <span class="badge {% if m.status == 'done' %}on{% elif m.status == 'failed' %}bad{% else %}off{% endif %}">{{ m.status_text }}</span>
                     {% if m.elapsed_ms is not None %}<span>{{ m.seconds }}초 걸림{% if m.stages %} ({{ m.stages }}){% endif %}</span>{% endif %}
                     {% if m.error_code %}<span>오류 코드 {{ m.error_code }}</span>{% endif %}
                 </div>

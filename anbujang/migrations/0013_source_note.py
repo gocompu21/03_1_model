@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('anbujang', '0011_quiz_state'),
+        ('anbujang', '0012_skipped'),
     ]
 
     operations = [

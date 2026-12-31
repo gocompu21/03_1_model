@@ -55,6 +55,10 @@ QUIZ_FAILED = "지금은 기출문제를 찾지 못했습니다. 잠시 뒤에 �
 LIMIT_REPLY = "오늘 답할 수 있는 양을 다 썼습니다. 내일 다시 불러 주세요."
 
 
+class NotCalled(Exception):
+    """단톡방에서 안부장에게 한 말이 아니거나, 그런지 판단하지 못한 글"""
+
+
 class ApiError(Exception):
     def __init__(self, status, code):
         super().__init__(code)
@@ -119,6 +123,7 @@ def _remember(seen):
     """처음 보는 방은 꺼진 채로 넣고, 아는 방은 마지막 알림 시각만 바꾼다.
 
     알려 온 방 가운데 자동 등록된 지 1시간이 안 된 '새로 발견된 방'을 돌려준다.
+    손으로 추가했다가 지운 방은 대화가 없었으면 새로 발견된 것으로 다시 올린다.
     앱이 응답을 못 받고 다시 물어도 빠지지 않는다. 두 번 알리지 않는 것은 앱이 맡는다.
     """
     with transaction.atomic():
@@ -133,6 +138,14 @@ def _remember(seen):
             last_seen_at=now
         )
         room_left = MAX_AUTO_ROOMS - Room.objects.filter(auto_added=True).count()
+        for pk, name in [(known[k][0], name) for k, name in seen.items() if len(known.get(k, [])) == 1]:
+            if room_left <= 0:
+                break
+            room_left -= Room.objects.hidden().filter(
+                pk=pk, auto_added=False, messages=None, photos=None
+            ).update(
+                name=name, deleted_at=None, reply_allowed=False, is_new=True, auto_added=True, created_at=now
+            )
         new = [(name, k[1]) for k, name in seen.items() if k not in known][: max(room_left, 0)]
         Room.objects.bulk_create(
             [
@@ -178,6 +191,8 @@ def messages(request):
     if needs_answer:
         _answer(message, data["image"], jpeg)
         memory.summarize_later(message)
+    if message.is_silent:
+        return {"reply": "", "skip": True, "message_id": message.pk}
     return {"reply": message.reply_text, "message_id": message.pk}
 
 
@@ -291,7 +306,7 @@ def _receive(room, data):
         if message is not None:
             if message.room_id != room.pk:
                 raise ApiError(400, "invalid_client_id")
-            if message.status in (Message.Status.DONE, Message.Status.LIMITED):
+            if message.status in (Message.Status.DONE, Message.Status.LIMITED, Message.Status.SKIPPED):
                 return message, False
             if (
                 message.status == Message.Status.PENDING
@@ -337,7 +352,10 @@ def _receive(room, data):
 
 
 def _save_limited(room, data, message, now):
-    """하루 상한을 넘은 글. 제미나이를 부르지 않고 안내를 답으로 남긴다."""
+    """하루 상한을 넘은 글. 제미나이를 부르지 않고 안내를 답으로 남긴다.
+
+    단톡방은 안부장을 부른 글인지 알 수 없으므로 안내도 하지 않는다.
+    """
     if message is None:
         message = Message(
             room=room,
@@ -348,7 +366,7 @@ def _save_limited(room, data, message, now):
         )
     message.started_at = message.replied_at = now
     message.status = Message.Status.LIMITED
-    message.reply = LIMIT_REPLY
+    message.reply = "" if room.is_group else LIMIT_REPLY
     message.save()
     return message
 
@@ -378,6 +396,10 @@ def _answer(message, image=None, jpeg=None):
             message.save(update_fields=["photo"])
         extra = _make_reply(message, jpeg, started)
         message.status = Message.Status.DONE
+    except NotCalled as e:
+        message.error_code = str(e)
+        message.status = Message.Status.SKIPPED
+        extra = Extra()
     except Exception as e:
         code = e.code if isinstance(e, gemini.GeminiError) else "internal"
         message.error_code = code[:50]
@@ -399,8 +421,8 @@ def _ms(since):
 
 def _quiz_shortcut(room, setting, text):
     """풀던 문제가 있고 뜻이 하나뿐인 짧은 말이면 (풀던 문제, 할 일, 값)."""
-    if not quiz.allowed(room, setting.is_owner(room)):
-        return None
+    if room.is_group or not quiz.allowed(room, setting.is_owner(room)):
+        return None  # 단톡방 글은 짧아도 안부장에게 한 말인지 먼저 본다
     state = quiz.active(room)
     short = state and quiz.shortcut(text)
     return (state, *short) if short else None
@@ -427,9 +449,16 @@ def _make_reply(message, jpeg, started):
     quiz_on = quiz.allowed(room, is_owner)
     state = quiz.active(room) if quiz_on else None
     asked_at = time.monotonic()
-    decision = router.decide(memory.said(message), history, quiz_on, state, has_photo=jpeg is not None)
+    decision = router.decide(memory.said(message), history, quiz_on, state, has_photo=jpeg is not None,
+                             is_group=room.is_group)
     message.timings["router"] = _ms(asked_at)  # 실패해 기다리기만 한 시간도 든다
     calls = decision.calls if decision else {}
+    if room.is_group and (decision is None or "stay_out" in calls):
+        if decision:
+            _routed_only(message, decision)
+        else:
+            message.model_name = settings.ANBUJANG_ROUTER_MODEL
+        raise NotCalled("" if decision else "router_failed")
 
     for name, args in calls.items():
         if name in router.QUIZ_CALLS:
