@@ -141,6 +141,7 @@ class Message(models.Model):
         FAILED = "failed", "실패"
         LIMITED = "limited", "하루 상한 안내"
         SKIPPED = "skipped", "부른 것이 아니라 답 안 함"
+        LOGGED = "logged", "기록만 함"
 
     room = models.ForeignKey(
         Room, on_delete=models.PROTECT, related_name="messages", verbose_name="방"
