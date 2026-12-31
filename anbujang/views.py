@@ -1,6 +1,7 @@
 """안부장 폰의 앱이 쓰는 주소.
 
 POST /api/anbujang/messages/  카톡 글을 받아 답을 돌려준다
+POST /api/anbujang/log/       답할 것이 아닌 글을 묶어 받아 저장만 한다
 GET  /api/anbujang/rooms/     방 목록을 준다
 POST /api/anbujang/rooms/seen/  알림이 온 방을 알려 온다(꺼진 채로 등록)
 
@@ -41,6 +42,8 @@ MAX_AUTO_ROOMS = 300  # 자동 등록하는 방 모두(숨긴 것 포함)
 NEW_ROOM_FOR = timedelta(hours=1)  # 앱이 응답을 놓쳤을 때 다시 알려 주는 동안
 MAX_TEXT_LENGTH = 2000
 MAX_NAME_LENGTH = 100
+MAX_LOG = 50  # 한 번에 저장하는 글
+MAX_LOG_TEXT = 10000
 RATE_LIMIT = 10  # 방마다 1분에 받는 건수
 RATE_WINDOW = timedelta(minutes=1)
 MAX_RUNNING = 2  # 워커 3개 중 하나는 늘 사이트 몫으로 남긴다
@@ -196,6 +199,46 @@ def messages(request):
     return {"reply": message.reply_text, "message_id": message.pk}
 
 
+@api("POST")
+def log(request):
+    """켜진 방의 글을 저장만 한다. 제미나이를 부르지 않고 상한에도 세지 않는다.
+
+    하나가 잘못돼도 나머지는 저장한다. 저장하지 않은 글은 rejected 로 알려 앱이 다시 보내지 않게 한다.
+    """
+    items = _json_body(request, MAX_BODY_BYTES).get("messages")
+    if not isinstance(items, list) or len(items) > MAX_LOG:
+        raise ApiError(400, "invalid_messages")
+    now = timezone.now()
+    rows, rejected, rooms_known = {}, [], {}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        try:
+            client_id = _string(item, "client_id", 100)
+        except ApiError:
+            continue  # 무엇이라 돌려줄 이름이 없다
+        try:
+            data = _message_fields(item, MAX_LOG_TEXT)
+            key = (data["room"], data["is_group"], data["sender"])
+            if key not in rooms_known:
+                rooms_known[key] = _allowed_room(data, or_none=True)
+            room = rooms_known[key]
+            if room is None:
+                raise ApiError(403, "room_not_allowed")
+        except ApiError:
+            rejected.append(client_id)
+            continue
+        rows.setdefault(client_id, Message(
+            room=room, client_id=client_id, sender=data["sender"], text=data["text"],
+            sent_at=data["sent_at"], started_at=now, attempts=0, status=Message.Status.LOGGED,
+        ))
+    # messages/ 로 먼저 온 글이면 그대로 둔다
+    known = set(Message.objects.filter(client_id__in=rows).values_list("client_id", flat=True))
+    new = [row for client_id, row in rows.items() if client_id not in known]
+    Message.objects.bulk_create(new, ignore_conflicts=True)
+    return {"saved": len(new), "rejected": list(dict.fromkeys(rejected))}
+
+
 def _check_key(request):
     expected = settings.ANBUJANG_KEY
     given = request.headers.get("X-Anbujang-Key", "")
@@ -221,11 +264,17 @@ def _json_body(request, max_bytes):
 
 def _parse(request):
     data = _json_body(request, MAX_BODY_BYTES)
+    clean = _message_fields(data, MAX_TEXT_LENGTH)
+    clean["image"] = _image(data.get("image"))
+    return clean
+
+
+def _message_fields(data, max_text):
     clean = {
         "client_id": _string(data, "client_id", 100),
         "room": _string(data, "room", MAX_NAME_LENGTH),
         "sender": _string(data, "sender", MAX_NAME_LENGTH),
-        "text": _string(data, "text", MAX_TEXT_LENGTH),
+        "text": _string(data, "text", max_text),
     }
 
     sent_at = data.get("sent_at")
@@ -239,7 +288,6 @@ def _parse(request):
     if type(data.get("is_group")) is not bool:
         raise ApiError(400, "invalid_is_group")
     clean["is_group"] = data["is_group"]
-    clean["image"] = _image(data.get("image"))
     return clean
 
 
@@ -278,15 +326,17 @@ def _string(data, name, max_length):
     return value
 
 
-def _allowed_room(data):
+def _allowed_room(data, or_none=False):
     """관리 화면의 방 목록에 있고 켜져 있는 방만 받는다.
 
     1:1 방 이름은 상대 이름이라 보낸 사람도 같아야 한다. 단톡방은 누가 보내도 된다.
     """
-    if not data["is_group"] and data["sender"].strip() != data["room"].strip():
-        raise ApiError(403, "room_not_allowed")
-    room = Room.objects.named(data["room"], data["is_group"])
+    room = None
+    if data["is_group"] or data["sender"].strip() == data["room"].strip():
+        room = Room.objects.named(data["room"], data["is_group"])
     if room is None or room.deleted_at or not room.reply_allowed:
+        if or_none:
+            return None
         raise ApiError(403, "room_not_allowed")
     return room
 
@@ -316,7 +366,9 @@ def _receive(room, data):
             if message.attempts >= MAX_ATTEMPTS:
                 raise ApiError(502, "ai_failed")
 
-        recent = Message.objects.filter(room=room, started_at__gt=now - RATE_WINDOW)
+        recent = Message.objects.filter(room=room, started_at__gt=now - RATE_WINDOW).exclude(
+            status=Message.Status.LOGGED
+        )
         if recent.count() >= RATE_LIMIT:
             raise ApiError(429, "rate_limited")
         # 풀던 문제에 '3번', '다음'이라고 한 글은 제미나이를 쓰지 않아 상한에 걸리지 않는다

@@ -2211,3 +2211,77 @@ class GroupCallTests(TestCase):
         self.post()
         self.client.force_login(get_user_model().objects.create_user("boss", password="x", is_staff=True))
         self.assertContains(self.client.get("/dashboard/anbujang/"), "부른 것이 아니라 답 안 함")
+
+
+@override_settings(ANBUJANG_KEY=KEY, ANBUJANG_MODEL="fake-model", ANBUJANG_ROUTER_MODEL="fake-lite")
+class LogTests(TestCase):
+    """답하지 않는 글도 저장만 한다"""
+
+    def setUp(self):
+        self.room = Room.objects.create(name="모임방", is_group=True, reply_allowed=True)
+        Room.objects.create(name="꺼진방", is_group=True)
+        for name in ("router.decide", "gemini.ask"):
+            patcher = patch(f"anbujang.{name}")
+            setattr(self, name.split(".")[1], patcher.start())
+            self.addCleanup(patcher.stop)
+        self.decide.return_value = router.Decision({"talk": {}}, 1, 7, 3)
+        self.ask.return_value = gemini.Answer("네.", 10, 5)
+
+    def item(self, n, **kw):
+        return {"client_id": f"m{n}", "room": "모임방", "sender": "박철수", "text": f"글{n}",
+                "sent_at": 1798727000123, "is_group": True, **kw}
+
+    def send(self, items, path="log/", key=KEY):
+        body = {"messages": items} if path == "log/" else items
+        return self.client.post(f"/api/anbujang/{path}", json.dumps(body), content_type="application/json",
+                                headers={"X-Anbujang-Key": key})
+
+    def test_saves_without_gemini_or_limits(self):
+        r = self.send([self.item(n) for n in range(50)])
+        self.assertEqual((r.status_code, r.json()), (200, {"ok": True, "saved": 50, "rejected": []}))
+        self.assertEqual(self.send([self.item(1), self.item(1), self.item(60), self.item(60)]).json()["saved"], 1)
+        self.assertEqual(Message.objects.filter(status="logged").count(), 51)
+        self.ask.assert_not_called()
+        self.decide.assert_not_called()
+        self.assertEqual(usage.used_today().count(), 0)
+        self.assertFalse(any(usage.summary(usage.today_start()).values()))
+        # 방마다 1분 10건에도 세지 않고, 앞 대화로도 아직 넘기지 않는다
+        self.assertEqual(self.send(self.item(99, text="안부장 안녕"), "messages/").json()["reply"], "네.")
+        self.assertEqual(self.ask.call_args.args[1], [])
+
+    def test_bad_ones_do_not_stop_the_rest(self):
+        r = self.send([
+            self.item(1, room="꺼진방"), self.item(2, room="모르는방"), self.item(3, text="가" * 10001),
+            self.item(4, sent_at="어제"), self.item(5, is_group=False), self.item(6, text="깨짐\ud83d"),
+            self.item(7, client_id=None), "글", self.item(8, text="가" * 10000), self.item(9),
+        ])
+        self.assertEqual((r.status_code, r.json()["saved"]), (200, 2))
+        self.assertEqual(r.json()["rejected"], ["m1", "m2", "m3", "m4", "m5", "m6"])
+        self.assertEqual(set(Message.objects.values_list("client_id", flat=True)), {"m8", "m9"})
+        self.assertFalse(Room.objects.filter(name="모르는방").exists())
+
+    def test_same_id_as_messages(self):
+        self.send(self.item(1, text="안부장 안녕"), "messages/")
+        self.assertEqual(self.send([self.item(1)]).json(), {"ok": True, "saved": 0, "rejected": []})
+        self.assertEqual(Message.objects.get().status, "done")
+        # 기록만 한 글이 나중에 물음으로 오면 답한다
+        self.send([self.item(2, text="안부장 안녕")])
+        self.assertEqual(self.send(self.item(2, text="안부장 안녕"), "messages/").json()["reply"], "네.")
+        m = Message.objects.get(client_id="m2")
+        self.assertEqual((m.status, m.attempts), ("done", 1))
+
+    def test_shape_and_key(self):
+        for items in (None, "글", {}, [self.item(n) for n in range(51)]):
+            self.assertEqual(self.send(items).json(), {"ok": False, "error": "invalid_messages"})
+        self.assertEqual(self.send([], key="wrong").status_code, 401)
+        self.assertEqual(self.client.get("/api/anbujang/log/").status_code, 405)
+        self.assertEqual(self.send([]).json(), {"ok": True, "saved": 0, "rejected": []})
+        self.assertEqual(Message.objects.count(), 0)
+
+    def test_direct_room_and_panel(self):
+        Room.objects.create(name=FRIEND, reply_allowed=True)
+        r = self.send([self.item(1, room=FRIEND, sender=FRIEND, is_group=False),
+                       self.item(2, room=FRIEND, sender="딴사람", is_group=False)])
+        self.assertEqual((r.json()["saved"], r.json()["rejected"]), (1, ["m2"]))
+        self.client.force_login(get_user_model().objects.create_user("boss", password="x", is_staff=True))
+        self.assertContains(self.client.get("/dashboard/anbujang/"), "기록만 함")
