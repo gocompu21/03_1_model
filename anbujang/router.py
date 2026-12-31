@@ -2,16 +2,18 @@
 
 제미나이는 '무엇을 할지'와 찾을 말만 고른다. 문제·정답·사진·자료는 서버가 DB 에서 꺼내고,
 받은 값은 쓰는 쪽(quiz.py, pictures.py, library.py)이 다시 검사한다. 여기서 고를 수 있는
-일은 읽기와 그 방의 풀이 상태 바꾸기뿐이며, 방을 고르는 값은 없다.
+일은 읽기와 그 방의 풀이 상태 바꾸기, 그 방에 기억해 두기뿐이며, 방을 고르는 값은 없다.
 """
 
 import logging
 import time
 from dataclasses import dataclass, field
+from datetime import timedelta
 
 from django.conf import settings
+from django.utils import timezone
 
-from . import quiz
+from . import gemini, quiz
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +33,9 @@ PROMPT = """카카오톡으로 온 마지막 글이 무슨 뜻인지 골라 함�
 RULES = """- 나무, 병, 해충, 토양, 농약, 식물에 대한 물음은 look_up 입니다. 사진을 보여 달라는 말이 함께 있으면 show_picture 도 부릅니다.
 - 사진을 보여 달라거나 어떻게 생겼는지 보고 싶다는 말만 show_picture 입니다. 사진을 보냈다, 사진을 봤다, 사진 찍는 법은 아닙니다.
 - 인사, 고마움, 맞장구, 일상 이야기, 부탁, 날씨, 무엇인지 알 수 없는 "이게 뭐야"는 talk 입니다.
+- 전에 나눈 이야기를 묻는 말("전에 말한 ○○ 뭐였지", "지난주에 무슨 얘기 했지", "내가 그때 뭐라고 했어")은 recall_talk 입니다. "아까 그거"처럼 바로 앞 대화에 있는 것은 아닙니다. "월동태가 뭐였지", "균근이 뭐더라"처럼 나무 공부의 낱말이나 사실을 묻는 말은 look_up 입니다.
+- 무엇을 기억해 두라고 시키는 말("기억해 둬", "잊지 마")만 remember 입니다. "기억나?", "기억하고 있어?"처럼 묻는 말은 remember 가 아니라 recall_talk 입니다. 알림을 맞춰 달라거나 지워 달라는 말은 talk 입니다.
+- 날짜는 짐작하지 않고 이것으로 셉니다. {today}. 앞 대화의 맨 앞 괄호는 그 글이 온 때이니, 거기 나온 '내일'은 그날의 다음 날입니다.
 """
 
 QUIZ_RULES = """- 기출이나 시험 문제를 내 달라, 뽑아 달라, 찾아 달라, 풀어 보자는 말은 find_questions 입니다. "솔나방 문제"처럼 짧아도 문제를 달라는 뜻이면 그렇습니다. 주제를 말하지 않고 "문제 하나 내 줘"라고 해도 됩니다.
@@ -70,6 +75,26 @@ COMMON = {
     "look_up": ("나무·병·해충·토양·농약에 대한 물음에 답하려고 자료를 찾는다", {"topics": NAMES}, ["topics"]),
     "show_picture": ("해충·병·나무의 사진을 보여 준다", {"topics": NAMES}, ["topics"]),
     "talk": ("그 밖의 보통 대화", {}, []),
+    "recall_talk": (
+        "이 방에서 전에 나눈 대화를 찾는다",
+        {
+            "words": {
+                "type": "array", "items": {"type": "string"},
+                "description": "대화에 적혀 있을 짧은 낱말과 비슷한 말, 6개까지. '얘기', '전에' 같은 말은 빼고, 날짜만 말했으면 비운다",
+            },
+            "from_date": {"type": "string", "description": "때를 말했을 때만. YYYY-MM-DD"},
+            "to_date": {"type": "string", "description": "때를 말했을 때만. YYYY-MM-DD"},
+        },
+        [],
+    ),
+    "remember": (
+        "시킨 말을 기억해 둔다",
+        {"note": {
+            "type": "string",
+            "description": "기억할 내용만 짧은 한 문장으로. 예: 단것을 싫어하심. 말한 것만 적고 보태지 않는다. '내일' 같은 말은 날짜로 바꾼다. '그거'면 앞 대화에서 찾아 적는다",
+        }},
+        ["note"],
+    ),
 }
 FIND = {
     "find_questions": (
@@ -177,8 +202,22 @@ def _call(text, history, quiz_on, state, has_photo):
     )
 
 
+def _dates(today):
+    """작은 모델은 해가 바뀌는 때의 날짜 셈을 자주 틀려, 세어서 알려 준다."""
+    monday = today - timedelta(days=today.weekday())
+    month = today.replace(day=1)
+    last = month - timedelta(days=1)
+    return (
+        f"오늘 {today} {gemini.WEEKDAYS[today.weekday()]}요일, 어제 {today - timedelta(days=1)}, "
+        f"내일 {today + timedelta(days=1)}, 이번 주 {monday}부터 {monday + timedelta(days=6)}, "
+        f"지난주 {monday - timedelta(days=7)}부터 {monday - timedelta(days=1)}, "
+        f"다음 주 {monday + timedelta(days=7)}부터 {monday + timedelta(days=13)}, "
+        f"지난달 {last.replace(day=1)}부터 {last}"
+    )
+
+
 def _system(quiz_on, state):
-    system = PROMPT.format(rules=RULES + (QUIZ_RULES if quiz_on else ""))
+    system = PROMPT.format(rules=RULES.replace("{today}", _dates(timezone.localdate())) + (QUIZ_RULES if quiz_on else ""))
     if not quiz_on:
         return system
     if state is None:

@@ -218,6 +218,37 @@ class QuizState(models.Model):
         verbose_name_plural = "풀던 문제"
 
 
+class Memory(models.Model):
+    """"기억해 둬"라고 한 말. 그 방에서만 쓴다."""
+
+    room = models.ForeignKey(
+        Room, on_delete=models.CASCADE, related_name="memories", verbose_name="방"
+    )
+    text = models.CharField("기억해 둔 말", max_length=200)
+    created_at = models.DateTimeField("들은 시각", default=timezone.now)
+
+    class Meta:
+        verbose_name = "기억해 둔 말"
+        verbose_name_plural = "기억해 둔 말"
+        ordering = ["pk"]
+
+
+class Summary(models.Model):
+    """최근 대화보다 앞에 나눈 이야기의 요약. 방마다 한 줄."""
+
+    room = models.OneToOneField(
+        Room, on_delete=models.CASCADE, related_name="summary", verbose_name="방"
+    )
+    text = models.TextField("요약", blank=True)
+    until = models.PositiveBigIntegerField("여기까지 요약한 메시지", default=0)
+    started_at = models.DateTimeField("요약 시작", null=True, blank=True)
+    updated_at = models.DateTimeField("요약한 시각", null=True, blank=True)
+
+    class Meta:
+        verbose_name = "대화 요약"
+        verbose_name_plural = "대화 요약"
+
+
 LINK_DAYS = 30
 
 

@@ -219,7 +219,7 @@
                 <h3>4. 저장되는 것과 구글로 가는 것</h3>
                 <ul>
                     <li><strong>이 서버에 저장:</strong> 방 이름, 보낸 사람, 글과 그 답, 시각, 사용량. <strong>켜진 1:1 방에서 온 글은 '안부장'을 부르지 않아도 모두 저장되고 구글로 넘어갑니다.</strong> 단톡방은 '안부장'을 부른 글만입니다. 저절로 지워지지 않습니다.</li>
-                    <li><strong>구글 제미나이로 보냄:</strong> 위에서 저장한 그 글과, 같은 방에서 바로 앞에 주고받은 글과 답 {{ history_turns }}번까지, 그리고 studynamu에서 찾은 관련 글(용어 사전, 기본서, 기출문제). 회원 정보와 회원의 질문 기록은 찾지도 넘기지도 않습니다. 방 이름은 보내지 않습니다. 보낸 사람 이름은 대표님 방에서는 보내지 않습니다. 그 밖의 1:1 방에서는 이름을 부르려고(그림 글자나 숫자가 든 이름은 빼고), 단톡방에서는 누구 글인지 알 수 있게 함께 보냅니다.</li>
+                    <li><strong>구글 제미나이로 보냄:</strong> 위에서 저장한 그 글과, 같은 방에서 바로 앞에 주고받은 글과 답 {{ history_turns }}번 남짓, 그 앞 이야기의 요약, 기억해 달라고 하신 말, 옛일을 물으시면 그 방에서 찾은 옛 대화, 그리고 studynamu에서 찾은 관련 글(용어 사전, 기본서, 기출문제). 회원 정보와 회원의 질문 기록은 찾지도 넘기지도 않습니다. 방 이름은 보내지 않습니다. 보낸 사람 이름은 대표님 방에서는 보내지 않습니다. 그 밖의 1:1 방에서는 이름을 부르려고(그림 글자나 숫자가 든 이름은 빼고), 단톡방에서는 누구 글인지 알 수 있게 함께 보냅니다.</li>
                     <li>켜진 방에서 답할 글과 함께 온 <strong>사진</strong>도 이 서버에 저장되고 구글 제미나이로 넘어갑니다. 찍은 곳 같은 숨은 정보는 지우고 저장하며, 관리자만 이 화면에서 볼 수 있습니다. 지금은 저절로 지워지지 않습니다.</li>
                     <li><strong>사진 링크:</strong> 링크 페이지에는 studynamu 사진과 이름, 짧은 설명만 나옵니다. 보내 주신 사진이나 나눈 대화는 나오지 않습니다.</li>
                     <li><strong>카톡 알림이 온 방의 이름(1:1은 친구 이름)</strong>과 종류, 마지막 알림 시각도 이 서버에 저장됩니다. 꺼진 방의 글 내용은 저장하지도 구글로 보내지도 않습니다.</li>
@@ -479,7 +479,8 @@
                     <tr><th scope="row">부르는 이름</th><td>{% if owner_room %}{{ owner_room.name }} 방은 '대표님'{% else %}대표님 방이 정해져 있지 않음{% endif %}<br><span class="hint">다른 방에서는 이름에 '님'을 붙입니다. 거기서는 대표님의 일정이나 다른 대화를 아는 것처럼 말하지 않게 합니다.</span></td></tr>
                     <tr><th scope="row">하루 상한</th><td>{{ limit }}건<br><span class="hint">한국 시각 밤 12시 기준. 1:1 방의 "응", "고마워" 같은 짧은 글도 답하면 한 건입니다. 기출을 풀며 "3번", "다음"처럼 짧게 하신 말은 제미나이를 쓰지 않아 세지 않습니다. 맨 위에서 바꿀 수 있습니다.</span></td></tr>
                     <tr><th scope="row">1분 제한</th><td>서버 {{ server_rate }}건, 폰 앱 5건<br><span class="hint">폰 앱이 먼저 걸립니다. 넘은 글에는 답하지 않습니다. 잇달아 보내신 글은 묶어서 한 번에 답할 수 있습니다.</span></td></tr>
-                    <tr><th scope="row">앞 대화 참고</th><td>최근 {{ history_turns }}번<br><span class="hint">같은 방에서 묻고 답한 것을 함께 보고 답합니다.</span></td></tr>
+                    <tr><th scope="row">앞 대화 참고</th><td>최근 {{ history_turns }}번 남짓은 그대로, 그 앞은 요약해서<br><span class="hint">같은 방의 대화만 봅니다. "전에 말한 ○○"처럼 옛일을 물으시면 그 방의 옛 대화를 찾아봅니다. 비밀번호나 카드번호가 든 글은 빼고 봅니다.</span></td></tr>
+                    <tr><th scope="row">기억해 두기</th><td>방마다 {{ max_notes }}가지까지<br><span class="hint">"기억해 둬"라고 하신 말을 그 방에서만 씁니다. 비밀번호, 카드번호, 주민번호 같은 것은 기억해 두지 않습니다. 알림은 맞추지 못합니다.</span></td></tr>
                     <tr><th scope="row">기출문제</th><td>{% if quiz_rooms == "all" %}모든 방{% elif quiz_rooms == "direct" %}1:1 방{% else %}대표님 방에서만{% endif %}<br><span class="hint">풀던 문제는 1시간 동안 기억합니다. 그림이나 표가 있는 문제는 카톡으로 보여 드릴 수 없어 뺍니다.</span></td></tr>
                     <tr><th scope="row">studynamu 자료</th><td>한 번에 {{ material_chars|intcomma }}자까지<br><span class="hint">용어 사전, 기본서, 기출문제에서 맞는 글을 찾아 함께 넘깁니다. 답 끝에 "근거: 기본서 솔나방"처럼 쓴 자료를 적고, 못 찾으면 일반 지식으로 답했다고 밝힙니다. 무엇을 넘겼는지는 대화 기록에 나옵니다.</span></td></tr>
                     <tr><th scope="row">사진 보내기</th><td>링크로, {{ link_days }}일 동안{% if group_links %} (1:1과 단톡방){% else %} (1:1 방에서만){% endif %}<br><span class="hint">studynamu 암기 사진(해충, 병해, 수목)에서 이름이 정확히 맞는 것만 보냅니다. 없으면 없다고 답합니다. 링크를 가진 사람은 로그인 없이 볼 수 있습니다.{% if not group_links %} 단톡방에서 사진을 달라고 하면 "{{ group_photo_reply }}"라고만 답합니다.{% endif %}</span></td></tr>
@@ -489,6 +490,31 @@
                     <tr><th scope="row">답을 만드는 AI</th><td>{{ model }}<br><span class="hint">구글 제미나이의 빠른 모델입니다.</span></td></tr>
                 </tbody>
             </table>
+        </section>
+
+        <section class="card" id="memory">
+            <h2>기억하는 것</h2>
+            <p class="hint">"기억해 둬"라고 하신 말과, 오래된 대화를 줄인 요약입니다. 그 방에서 답할 때만 씁니다. 지워도 대화 기록은 남습니다.</p>
+            {% for room in remembering %}
+            <div class="room">
+                <strong>{{ room.name }}</strong> <span class="kind">{% if room.is_group %}단톡방{% else %}1:1{% endif %}</span>
+                {% for note in room.memories.all %}
+                <div class="room-line">
+                    <span>{{ note.text }} <span class="hint">{{ note.created_at|date:"Y-m-d H:i" }}{% if room.context_from and note.created_at < room.context_from %}, 방 종류를 바꾸기 전 것이라 쓰지 않음{% endif %}</span></span>
+                    <form method="post" action="{% url 'anbujang_panel:delete_memory' note.pk %}">{% csrf_token %}<button class="plain danger" aria-label="기억해 둔 말 지우기: {{ note.text }}">지우기</button></form>
+                </div>
+                {% endfor %}
+                {% if room.summary.text %}
+                <details>
+                    <summary>오래된 대화 요약 보기</summary>
+                    <div class="bubble">{{ room.summary.text }}</div>
+                    <form method="post" action="{% url 'anbujang_panel:delete_summary' room.pk %}">{% csrf_token %}<button class="plain danger" aria-label="{{ room.name }} 방 요약 지우기">요약 지우기</button></form>
+                </details>
+                {% endif %}
+            </div>
+            {% empty %}
+            <p class="room">아직 없습니다.</p>
+            {% endfor %}
         </section>
 
         <section class="card" id="log">

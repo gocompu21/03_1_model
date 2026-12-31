@@ -17,14 +17,20 @@ from django.test import Client, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
-from . import gemini, library, photos, pictures, quiz, router, usage
-from .models import Message, Photo, PhotoLink, QuizState, Room, Setting, photo_storage
+from . import gemini, library, memory, photos, pictures, quiz, router, usage
+from .models import Memory, Message, Photo, PhotoLink, QuizState, Room, Setting, Summary, photo_storage
 
 URL = "/api/anbujang/messages/"
 KEY = "unit-test-key"
 FRIEND = "홍길동"
 
 _decide = router.decide
+
+
+def sent(ask):
+    """제미나이에 넘긴 값. 앞 글에 붙은 때는 뗀다."""
+    text, history, *rest = ask.call_args.args
+    return (text, [(re.sub(r"^\(오늘 (오전|오후) \d+시 \d+분\) ", "", q), a) for q, a in history], *rest)
 
 
 def setUpModule():
@@ -256,13 +262,14 @@ class MessagesApiTests(TestCase):
         self.assertNothingSaved()
         self.assertEqual(self.post(text="가" * 2000).status_code, 200)
 
-    def test_history_is_last_six_answered(self):
-        for i in range(8):
-            self.add(i)
-        self.add(8, "failed")
+    def test_history_is_last_twenty_answered(self):
+        for i in range(23):
+            self.add(i, started_at=timezone.now() - timedelta(hours=1))
+        self.add(23, "failed")
+        Summary.objects.create(room=self.room, until=Message.objects.get(client_id="old-9").pk)
         self.post()
-        self.assertEqual(self.ask.call_args.args,
-                         ("안녕", [(f"질문{i}", f"답{i}") for i in range(2, 8)], False))
+        self.assertEqual(sent(self.ask), ("안녕", [(f"질문{i}", f"답{i}") for i in range(3, 23)], False))
+        self.assertRegex(self.ask.call_args.args[1][0][0], r"^\(오늘 오[전후] \d+시 \d+분\) 질문3$")
 
     def test_group_room(self):
         group = Room.objects.create(name="모임방", is_group=True, reply_allowed=True)
@@ -270,7 +277,7 @@ class MessagesApiTests(TestCase):
         self.add(2, room=group, sender="이 영희")
         kw = {"room": "모임방", "sender": "박철수", "is_group": True}
         self.assertEqual(self.post(**kw).status_code, 200)
-        self.assertEqual(self.ask.call_args.args,
+        self.assertEqual(sent(self.ask),
                          ("박철수: 안녕", [("이 영희: 질문2", "답2")], True))
         self.assertEqual(Message.objects.get(client_id="c1").sender, "박철수")
         # 같은 이름이라도 종류가 다르면 다른 방이다
@@ -425,7 +432,7 @@ class PhotoTests(MessagesApiTests):
     def test_later_question_knows_there_was_a_photo(self):
         self.post(image=self.image())
         self.post(client_id="c2", text="더 알려줘")
-        self.assertEqual(self.ask.call_args.args[1], [("안녕\n(사진을 함께 보냄)", "네, 대표님.")])
+        self.assertEqual(sent(self.ask)[1], [("안녕\n(사진을 함께 보냄)", "네, 대표님.")])
         self.assertIsNone(self.ask.call_args.kwargs["photo"])
 
     def test_photo_page_is_staff_only(self):
@@ -1165,7 +1172,7 @@ class QualityReviewTests(PictureLinkTests):
             "data": base64.b64encode(jpeg.getvalue()).decode(),
         }
         for n, target in enumerate((
-            "anbujang.photos.store", "anbujang.views._history",
+            "anbujang.photos.store", "anbujang.memory.turns",
             "anbujang.pictures.find", "anbujang.library.search",
         )):
             with self.subTest(target=target):
@@ -1793,11 +1800,19 @@ class RouterTests(TestCase):
     def test_only_allowed_functions(self):
         d = self.decide([("find_questions", {}), ("talk", {})], "안녕")
         self.assertEqual((d.calls, d.input_tokens, d.output_tokens), ({"talk": {}}, 5, 2))
-        self.assertEqual(self.names, {"look_up", "show_picture", "talk"})
+        self.assertEqual(self.names, {"look_up", "show_picture", "talk", "recall_talk", "remember"})
         self.assertNotIn("find_questions", self.config.system_instruction)
         self.assertIsNone(self.decide([("find_questions", {})], "기출"))
         self.decide([("talk", {})], "안녕", quiz_on=True)
         self.assertEqual(self.names & {"find_questions", "answer_question"}, {"find_questions"})
+
+    def test_dates_are_counted_for_the_model(self):
+        dates = router._dates(timezone.datetime(2027, 1, 1).date())
+        self.assertIn("오늘 2027-01-01 금요일, 어제 2026-12-31, 내일 2027-01-02", dates)
+        self.assertIn("지난주 2026-12-21부터 2026-12-27", dates)
+        self.assertIn("지난달 2026-12-01부터 2026-12-31", dates)
+        self.decide([("talk", {})], "안녕")
+        self.assertIn(router._dates(timezone.localdate()), self.config.system_instruction)
 
     def test_quiz_context_and_history(self):
         from exam.models import Exam, Question, Subject
@@ -1885,3 +1900,169 @@ class SourceTests(TestCase):
         ):
             with self.subTest(text=text):
                 self.assertEqual(gemini.split_used(text), expected)
+
+
+@override_settings(ANBUJANG_KEY=KEY, ANBUJANG_MODEL="fake-model", ANBUJANG_ROUTER_MODEL="fake-lite",
+                   ANBUJANG_QUIZ_ROOMS="owner")
+class MemoryTests(TestCase):
+    """대화 기억: 그 방의 것만, 답이 늦어지지 않게"""
+
+    setUp, add, say = QuizTests.setUp, QuizTests.add, QuizTests.say
+
+    def old(self, text, reply="답", days=0, room=None, **kw):
+        row = Message.objects.create(
+            room=room or self.room, client_id=f"o{Message.objects.count()}", sender="박철수", text=text, reply=reply,
+            sent_at=timezone.now(), started_at=timezone.now() - timedelta(days=1), status="done", model_name="m", **kw)
+        Message.objects.filter(pk=row.pk).update(received_at=timezone.now() - timedelta(days=days))
+        return row
+
+    @property
+    def given(self):
+        return self.ask.call_args.kwargs["memory"]
+
+    def test_when(self):
+        now = timezone.make_aware(timezone.datetime(2027, 1, 1, 9, 0))
+        for (args, expected) in (
+            ((2027, 1, 1, 0, 5), "오늘 오전 12시 5분"), ((2026, 12, 31, 23, 59), "어제 오후 11시 59분"),
+            ((2026, 12, 30, 12, 0), "그저께 오후 12시 0분"), ((2026, 12, 29, 1, 0), "2026년 12월 29일 화요일 오전 1시 0분"),
+        ):
+            self.assertEqual(memory.when(timezone.make_aware(timezone.datetime(*args)), now), expected)
+
+    def test_unsummarized_turns_are_not_dropped(self):
+        rows = [self.old(f"말{i}") for i in range(45)]
+        self.say("안녕", {"talk": {}})
+        self.assertEqual(len(self.ask.call_args.args[1]), 40)  # 요약이 밀려도 끝없이 늘지 않는다
+        Summary.objects.create(room=self.room, until=rows[19].pk, text="요약입니다")
+        self.say("안녕", {"talk": {}})
+        self.assertEqual(self.ask.call_args.args[1][0][0].split(") ")[1], "말20")
+        self.assertIn("요약입니다", self.given)
+
+    def test_other_rooms_never_mix(self):
+        other = Room.objects.create(name="김영희", reply_allowed=True)
+        self.old("치과는 화요일", room=other)
+        Memory.objects.create(room=other, text="영희의 비밀 이야기")
+        Summary.objects.create(room=other, text="영희 요약")
+        self.say("전에 말한 치과 언제였지", {"recall_talk": {"words": ["치과"], "room": "김영희"}})
+        self.assertNotIn("영희", self.given)
+        self.assertNotIn("화요일", self.given)
+        self.assertIn("맞는 것은 없었습니다", self.given)
+
+    def test_recall(self):
+        self.old("치과 예약은 화요일이야", "네.", days=40)
+        for i in range(25):
+            last = self.old(f"말{i}", days=1)
+        Summary.objects.create(room=self.room, until=last.pk)
+        self.say("전에 말한 치과 언제였지", {"recall_talk": {"words": ["치과", "이", 3], "from_date": "어제쯤"}})
+        self.assertIn("치과 예약은 화요일이야", self.given)
+        self.assertNotIn("말24", self.given)  # 바로 앞 대화는 이미 넘겼다
+        self.assertIsNone(self.ask.call_args.kwargs["material"])
+        day = (timezone.localdate() - timedelta(days=40)).isoformat()
+        self.say("그날 무슨 얘기 했지", {"recall_talk": {"from_date": day, "to_date": day}})
+        self.assertIn("화요일이야", self.given)
+        for args in ({}, {"words": "치과"}, {"words": None, "from_date": 3}):
+            self.say("전에", {"recall_talk": args})
+            self.assertIn("맞는 것은 없었습니다", self.given)
+
+    def test_kind_change_cuts_everything(self):
+        self.old("치과 예약은 화요일")
+        Memory.objects.create(room=self.room, text="단것을 싫어함")
+        Summary.objects.create(room=self.room, text="둘만의 요약", until=1)
+        staff = get_user_model().objects.create_user("boss", password="x", is_staff=True)
+        panel = Client()
+        panel.force_login(staff)
+        panel.post(f"/dashboard/anbujang/rooms/{self.room.pk}/edit/",
+                   {"name": FRIEND, "is_group": "1", "reply_allowed": "on", "told": "1"})
+        self.say("전에 말한 치과", {"recall_talk": {"words": ["치과"]}}, is_group=True)
+        self.assertEqual(self.ask.call_args.args[1], [])
+        for word in ("화요일", "단것", "둘만의"):
+            self.assertNotIn(word, self.given)
+
+    def test_remember(self):
+        reply = self.say("나 단것 싫어해 기억해 둬", {"remember": {"note": " 단것을  싫어하심 "}})
+        self.assertEqual(reply, "네, 기억해 두었습니다.\n\n단것을 싫어하심")
+        self.ask.assert_not_called()
+        self.say("한 번 더 기억해 둬", {"remember": {"note": "단것을 싫어하심"}})
+        self.assertEqual(Memory.objects.get().room, self.room)
+        self.say("안녕", {"talk": {}})
+        self.assertIn("단것을 싫어하심", self.given)
+        self.assertEqual(self.say("기억해 둬", {"remember": {"note": 3}}), memory.WHAT)
+        Memory.objects.bulk_create(Memory(room=self.room, text=f"말{i}") for i in range(memory.MAX_NOTES))
+        self.assertEqual(self.say("이것도 기억해 둬", {"remember": {"note": "이것"}}), memory.FULL)
+
+    def test_failure_never_claims_to_remember(self):
+        self.assertEqual(self.say("내일 치과 기억해 둬"), memory.FAILED)
+        self.assertEqual(Memory.objects.count(), 0)
+
+    def test_secrets(self):
+        for text in ("통장 비번 4821 기억해 둬", "900101-1234567 기억해 둬", "1234 5678 9012 3456 기억해 둬", "내 계좌 기억해 둬"):
+            with self.subTest(text=text):
+                self.assertEqual(self.say(text, {"remember": {"note": "숫자"}}), memory.NO_SECRET)
+        self.assertEqual(self.say("그거 기억해 둬", {"remember": {"note": "비밀번호는 4821"}}), memory.NO_SECRET)
+        self.assertEqual(Memory.objects.count(), 0)
+        self.say("통장 비번 뭐였지", {"recall_talk": {"words": ["비번"]}})
+        self.assertNotIn("4821", str(self.ask.call_args))
+        for text in ("010-1234-5678로 전화해", "비밀번호를 바꿔야겠다", "10 20 30 40 50 60 70 80", "2027-01-01 오전 9시"):
+            self.assertEqual(memory.hide(text), text)
+
+    def test_summary_runs_after_the_answer(self):
+        rows = [self.old(f"말{i}") for i in range(28)]
+        with patch("anbujang.memory.threading.Timer") as timer:
+            self.say("하나", {"talk": {}})
+            timer.assert_not_called()
+            self.say("둘", {"talk": {}})
+            timer.assert_called_once()
+        last = Message.objects.latest("pk")
+        self.old("비밀번호 4821", room=self.room)
+        with patch("anbujang.gemini.summarize", return_value=gemini.Answer("좋은 요약\n비번은 4821", 100, 10)) as run:
+            memory.summarize(last.pk)
+            memory.summarize(last.pk)  # 바로 다시 불러도 할 것이 없다
+        run.assert_called_once()
+        summary = Summary.objects.get()
+        self.assertEqual((summary.text, summary.until, summary.started_at), ("좋은 요약", rows[10].pk, None))
+        self.assertIn("말10", run.call_args.args[1])
+        self.assertNotIn("말11", run.call_args.args[1])
+        before = last.input_tokens
+        last.refresh_from_db()
+        self.assertEqual(last.input_tokens, before + 100)
+
+    def test_summary_failure_and_race(self):
+        for i in range(31):
+            self.old(f"말{i}")
+        last = Message.objects.latest("pk")
+        with patch("anbujang.gemini.summarize", side_effect=gemini.GeminiError("gemini_http_500")) as run, \
+                patch("anbujang.memory.connection.close"), self.assertLogs("anbujang.memory", "WARNING"):
+            memory._run(last.pk)
+            memory._run(last.pk)
+        run.assert_called_once()  # 실패하면 10분 쉰다
+        Summary.objects.update(started_at=None)
+
+        def cut(*args):  # 요약하는 사이에 방 종류를 바꿈
+            Room.objects.filter(pk=self.room.pk).update(context_from=timezone.now())
+            return gemini.Answer("늦은 요약", 1, 1)
+
+        with patch("anbujang.gemini.summarize", side_effect=cut):
+            memory.summarize(last.pk)
+        self.assertEqual(Summary.objects.get().text, "")
+
+    def test_does_not_keep_calling_out(self):
+        self.old("안녕", "대표님, 안녕하세요.")
+        self.ask.return_value = gemini.Answer("대표님, 식사하세요.", 1, 1)
+        self.assertEqual(self.say("배고파", {"talk": {}}), "식사하세요.")
+        Message.objects.all().update(reply="네.")
+        self.assertEqual(self.say("배고파", {"talk": {}}), "대표님, 식사하세요.")
+
+    def test_panel(self):
+        note = Memory.objects.create(room=self.room, text="단것을 싫어하심")
+        Summary.objects.create(room=self.room, text="긴 요약", until=7)
+        panel = Client()
+        url = "/dashboard/anbujang/"
+        self.assertEqual(panel.post(f"{url}memories/{note.pk}/delete/").status_code, 302)
+        self.assertEqual(Memory.objects.count(), 1)
+        panel.force_login(get_user_model().objects.create_user("boss", password="x", is_staff=True))
+        html = panel.get(url).content.decode()
+        self.assertIn("단것을 싫어하심", html)
+        self.assertIn("긴 요약", html)
+        panel.post(f"{url}memories/{note.pk}/delete/")
+        panel.post(f"{url}rooms/{self.room.pk}/summary/delete/")
+        self.assertEqual(Memory.objects.count(), 0)
+        self.assertEqual(list(Summary.objects.values_list("text", "until")), [("", 7)])

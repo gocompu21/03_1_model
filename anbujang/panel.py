@@ -6,14 +6,15 @@ from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
+from django.db.models import Q
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
-from . import gemini, library, usage, views
-from .models import LINK_DAYS, Message, Photo, Room, Setting
+from . import gemini, library, memory, usage, views
+from .models import LINK_DAYS, Memory, Message, Photo, Room, Setting, Summary
 
 PAGE_SIZE = 20
 
@@ -101,7 +102,11 @@ def index(request):
         "group_photo_reply": views.GROUP_PHOTO_REPLY,
         "quiz_rooms": settings.ANBUJANG_QUIZ_ROOMS,
         "server_rate": views.RATE_LIMIT,
-        "history_turns": views.HISTORY_TURNS,
+        "history_turns": memory.KEEP,
+        "max_notes": memory.MAX_NOTES,
+        "remembering": Room.objects.active().filter(
+            Q(memories__isnull=False) | Q(summary__text__gt="")
+        ).distinct().select_related("summary").prefetch_related("memories"),
         "max_text": views.MAX_TEXT_LENGTH,
         "max_reply": gemini.MAX_REPLY_LENGTH,
         "model": settings.ANBUJANG_MODEL,
@@ -235,6 +240,7 @@ def edit_room(request, pk):
         return redirect("anbujang_panel:index")
     if room.is_group != data["is_group"]:
         room.context_from = timezone.now()
+        Summary.objects.filter(room=room).delete()
     if room.name.strip() != data["name"]:  # 이름을 안 고쳤으면 폰이 알려 온 그대로 둔다
         room.name = data["name"]
     room.is_group = data["is_group"]
@@ -266,6 +272,25 @@ def restore_room(request, pk):
     room.reply_allowed = False
     room.save(update_fields=["deleted_at", "reply_allowed"])
     messages.success(request, f"'{room.name}' 방을 되돌렸습니다. 답장은 꺼져 있습니다.")
+    return redirect("anbujang_panel:index")
+
+
+@login_required
+@staff_member_required
+@require_POST
+def delete_memory(request, pk):
+    get_object_or_404(Memory, pk=pk).delete()
+    messages.success(request, "기억해 둔 말을 지웠습니다. 대화 기록은 그대로 있습니다.")
+    return redirect("anbujang_panel:index")
+
+
+@login_required
+@staff_member_required
+@require_POST
+def delete_summary(request, pk):
+    # 어디까지 요약했는지는 남긴다. 지운 이야기를 다시 요약하지 않게
+    Summary.objects.filter(room=get_object_or_404(Room, pk=pk)).update(text="", started_at=None)
+    messages.success(request, "요약을 지웠습니다. 대화 기록은 그대로 있습니다.")
     return redirect("anbujang_panel:index")
 
 

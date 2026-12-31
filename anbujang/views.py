@@ -12,6 +12,7 @@ import json
 import logging
 import re
 import time
+from dataclasses import dataclass, field
 from functools import wraps
 from datetime import datetime, timedelta, timezone as dt_timezone
 
@@ -23,8 +24,8 @@ from django.utils.crypto import constant_time_compare
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 
-from . import gemini, library, photos, pictures, quiz, router, usage
-from .models import Message, PhotoLink, QuizState, Room, Setting
+from . import gemini, library, memory, photos, pictures, quiz, router, usage
+from .models import Memory, Message, PhotoLink, QuizState, Room, Setting
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +41,6 @@ RATE_WINDOW = timedelta(minutes=1)
 MAX_RUNNING = 2  # 워커 3개 중 하나는 늘 사이트 몫으로 남긴다
 STALE_AFTER = timedelta(seconds=60)  # 이보다 오래된 '만드는 중'은 끊긴 것으로 본다
 MAX_ATTEMPTS = 3  # 실패한 글 하나를 다시 물어보는 횟수
-HISTORY_TURNS = 6
 ANSWER_WITHIN = 28  # 초. 폰 앱은 30초까지 기다린다
 GROUP_PHOTO_REPLY = "사진 링크는 1:1 방에서만 보내 드립니다."
 GENERAL_NOTE = "studynamu 자료에는 없어 일반 지식으로 답한 것입니다."
@@ -172,6 +172,7 @@ def messages(request):
     message, needs_answer = _receive(room, data)
     if needs_answer:
         _answer(message, data["image"], jpeg)
+        memory.summarize_later(message)
     return {"reply": message.reply_text, "message_id": message.pk}
 
 
@@ -347,22 +348,13 @@ def _save_limited(room, data, message, now):
     return message
 
 
-def _history(message):
-    """같은 방에서 바로 앞에 답한 글들. 오래된 것부터."""
-    room = message.room
-    rows = Message.objects.filter(
-        room=room, status=Message.Status.DONE, pk__lt=message.pk
-    )
-    if room.context_from:
-        rows = rows.filter(received_at__gte=room.context_from)
-    return list(reversed(rows.select_related("room").order_by("-pk")[:HISTORY_TURNS]))
+@dataclass
+class Extra:
+    """답과 함께 저장할 것"""
 
-
-def _said(message):
-    """단톡방에서는 누가 한 말인지 앞에 붙인다."""
-    if not message.room.is_group:
-        return message.text
-    return f"{' '.join(message.sender.split())}: {message.text}"
+    items: list = field(default_factory=list)  # 링크로 붙일 사진들
+    state: QuizState | None = None  # 풀던 문제의 새 상태
+    note: str = ""  # 기억해 둘 말
 
 
 def _answer(message, image=None, jpeg=None):
@@ -373,15 +365,15 @@ def _answer(message, image=None, jpeg=None):
         if jpeg:
             message.photo = photos.store(message.room, image["client_id"], jpeg)
             message.save(update_fields=["photo"])
-        items, state = _make_reply(message, jpeg, started)
+        extra = _make_reply(message, jpeg, started)
         message.status = Message.Status.DONE
     except Exception as e:
         code = e.code if isinstance(e, gemini.GeminiError) else "internal"
         message.error_code = code[:50]
         message.status = Message.Status.FAILED
-        items, state = [], None
+        extra = Extra()
     message.elapsed_ms = int((time.monotonic() - started) * 1000)
-    _save_result(message, items, state)
+    _save_result(message, extra)
     if message.status == Message.Status.FAILED:
         logger.warning(
             "anbujang: 답 만들기 실패 id=%s code=%s", message.pk, message.error_code
@@ -399,7 +391,7 @@ def _quiz_shortcut(room, setting, text):
 
 
 def _make_reply(message, jpeg, started):
-    """message 에 답을 채운다(저장은 하지 않는다). (링크로 붙일 사진들, 풀던 문제의 새 상태)"""
+    """message 에 답을 채운다(저장은 하지 않는다)."""
     room, text = message.room, message.text
     setting = Setting.load()
     is_owner = setting.is_owner(room)
@@ -408,32 +400,39 @@ def _make_reply(message, jpeg, started):
         state, name, args = short
         message.reply, state = quiz.act(room, state, name, args, text)
         message.model_name = ""
-        return [], state
+        return Extra(state=state)
 
-    earlier = _history(message)
+    earlier = memory.turns(message)
     previous = earlier[-1].text if earlier else ""
     history = [
-        (_said(m) + ("\n(사진을 함께 보냄)" if m.photo_id else ""), m.reply)
+        (f"({memory.when(m.received_at)}) {memory.said(m)}" + ("\n(사진을 함께 보냄)" if m.photo_id else ""), m.reply)
         for m in earlier
     ]
     quiz_on = quiz.allowed(room, is_owner)
     state = quiz.active(room) if quiz_on else None
-    decision = router.decide(_said(message), history, quiz_on, state, has_photo=jpeg is not None)
+    decision = router.decide(memory.said(message), history, quiz_on, state, has_photo=jpeg is not None)
     calls = decision.calls if decision else {}
 
     for name, args in calls.items():
         if name in router.QUIZ_CALLS:
             _routed_only(message, decision)
             message.reply, state = quiz.act(room, state, name, args, text)
-            return [], state
+            return Extra(state=state)
     if "ask_back" in calls:
         _routed_only(message, decision)
         question = calls["ask_back"].get("question")
         message.reply = gemini.clean_reply(question if isinstance(question, str) else "")[:150] or ASK_BACK
-        return [], None
+        return Extra()
+    if "remember" in calls:
+        _routed_only(message, decision)
+        message.reply, note = memory.remember(message, calls["remember"])
+        return Extra(note=note)
+    if decision is None and memory.ASKED.search(text):
+        message.reply = memory.FAILED  # 기억해 두지 않고 그랬다고 하지 않게
+        return Extra()
     if decision is None and quiz_on and quiz.ABOUT_QUIZ.search(text):
         message.reply = QUIZ_FAILED  # 지어낸 문제가 나가지 않게 여기서 멈춘다
-        return [], None
+        return Extra()
 
     topics = None
     if decision:
@@ -449,16 +448,19 @@ def _make_reply(message, jpeg, started):
         message.model_name = ""
         if decision:
             _routed_only(message, decision)
-        return [], None
+        return Extra()
 
     # 보통 대화라고 판단했으면 자료를 찾지 않는다
     talking = bool(decision) and not topics
     material = library.Material() if talking else library.search(text, previous, topics)
     message.sources = material.sources
     message.search_ms = material.ms
+    recalled = None
+    if "recall_talk" in calls:
+        recalled = memory.recall(message, calls["recall_talk"], skip=[m.pk for m in earlier])
     left = ANSWER_WITHIN - (time.monotonic() - started)
     answer = gemini.ask(
-        _said(message),
+        memory.said(message),
         history,
         room.is_group,
         photo=jpeg,
@@ -466,15 +468,19 @@ def _make_reply(message, jpeg, started):
         pictures=found.names if found.asked else None,
         is_owner=is_owner,
         name="" if is_owner or room.is_group else room.name,
+        memory=memory.background(room, recalled),
         timeout=max(10, min(settings.ANBUJANG_TIMEOUT, left)),
     )
     message.reply = answer.text
+    if any(m.reply.startswith("대표님,") for m in earlier[-3:]):
+        # 말해 두어도 앞의 답을 따라 되풀이할 때가 있다
+        message.reply = re.sub(r"^대표님,\s*(?=\S)", "", message.reply)
     message.source_note = _source_note(material.sources, answer.used, "look_up" in calls)
     message.input_tokens = answer.input_tokens
     message.output_tokens = answer.output_tokens
     if decision:
         _count_tokens(message, decision)
-    return found.items, None
+    return Extra(found.items)
 
 
 def _source_note(sources, used, asked):
@@ -509,7 +515,7 @@ RESULT_FIELDS = (
 )
 
 
-def _save_result(message, items, state=None):
+def _save_result(message, extra):
     """아직 내 차례일 때만 저장한다.
 
     STALE_AFTER 가 지나 같은 글을 다른 요청이 다시 맡았으면 attempts 가 올라가 있다.
@@ -521,12 +527,15 @@ def _save_result(message, items, state=None):
         mine = Message.objects.filter(
             pk=message.pk, attempts=message.attempts, status=Message.Status.PENDING
         ).update(**{name: getattr(message, name) for name in RESULT_FIELDS})
+        state = extra.state
         if mine and state:
             QuizState.objects.update_or_create(room=message.room, defaults={
                 "question_ids": state.question_ids, "position": state.position,
                 "answered": state.answered, "label": state.label, "updated_at": timezone.now(),
             })
-        if mine and items:
-            PhotoLink.objects.create(message=message, items=items)
+        if mine and extra.items:
+            PhotoLink.objects.create(message=message, items=extra.items)
+        if mine and extra.note:
+            Memory.objects.create(room=message.room, text=extra.note)
     if not mine:
         raise ApiError(409, "in_progress")
