@@ -1096,3 +1096,122 @@ class ReplyAddressTests(TestCase):
         ):
             with self.subTest(text=text):
                 self.assertEqual(gemini.clean_reply(text), expected)
+
+
+from PIL import Image  # noqa: E402
+
+
+class QualityReviewTests(PictureLinkTests):
+    """품질팀 의견에서 재현된 것"""
+
+    def test_unknown_name_before_request_stops_reading_after(self):
+        for text in (
+            "장수하늘소 사진 있어? 솔나방이랑 비교하려고",
+            "장수 하늘소 사진 보여줘. 솔나방은 봤어",
+            "소나무 흰가루병 사진 보여줘, 솔나방 말고",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self.names(text), [])
+        self.assertEqual(self.names("고마워. 사진 보여줘, 솔나방"), ["솔나방"])
+
+    def test_error_before_gemini_is_recorded_as_failure(self):
+        jpeg = io.BytesIO()
+        Image.new("RGB", (400, 400), "green").save(jpeg, "JPEG")
+        image = {
+            "client_id": "ph", "mime": "image/jpeg",
+            "data": base64.b64encode(jpeg.getvalue()).decode(),
+        }
+        for n, target in enumerate((
+            "anbujang.photos.store", "anbujang.views._history",
+            "anbujang.pictures.find", "anbujang.library.search",
+        )):
+            with self.subTest(target=target):
+                with patch(target, side_effect=OSError("secret")):
+                    with self.assertLogs("anbujang.views", "WARNING") as logs:
+                        r = self.post("안부장 솔나방이 뭐야", n, image=image)
+                self.assertEqual((r.status_code, r.json()["error"]), (502, "ai_failed"))
+                self.assertNotIn("secret", str(logs.output))
+                message = Message.objects.get(client_id=f"p{n}")
+                self.assertEqual((message.status, message.error_code), ("failed", "internal"))
+                # 묶이지 않아 바로 다시 물을 수 있다
+                self.assertEqual(self.post("안부장 솔나방이 뭐야", n, image=image).status_code, 200)
+
+    def _overtaken(self, outcome):
+        """답을 만드는 동안 60초가 지나 같은 글을 다른 요청이 먼저 끝낸 상황"""
+        def ask(*args, **kwargs):
+            message = Message.objects.get()
+            message.attempts += 1
+            message.status = "done"
+            message.reply = "먼저 끝난 답"
+            message.save()
+            PhotoLink.objects.create(message=message, items=[{"kind": "pestid", "name": "솔나방"}])
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+        self.ask.side_effect = ask
+        r = self.post("솔나방 사진 보여줘")
+        self.assertEqual((r.status_code, r.json()["error"]), (409, "in_progress"))
+        message = Message.objects.get()
+        self.assertEqual((message.status, message.reply, message.error_code), ("done", "먼저 끝난 답", ""))
+        self.assertEqual(PhotoLink.objects.count(), 1)
+
+    def test_late_answer_does_not_overwrite(self):
+        self._overtaken(gemini.Answer("늦은 답", 1, 1))
+
+    def test_late_failure_does_not_overwrite(self):
+        self._overtaken(gemini.GeminiError("gemini_timeout"))
+
+    def test_late_group_reply_does_not_overwrite(self):
+        Room.objects.create(name="모임", is_group=True, reply_allowed=True)
+        real = pictures.find
+
+        def find(*args, **kwargs):
+            Message.objects.update(attempts=2, status="done", reply="먼저 끝난 답")
+            return real(*args, **kwargs)
+
+        with patch("anbujang.pictures.find", side_effect=find):
+            r = self.post("안부장 솔나방 사진 보여줘", room="모임", is_group=True)
+        self.assertEqual(r.status_code, 409)
+        self.assertEqual(Message.objects.get().reply, "먼저 끝난 답")
+
+    def test_room_name_spaces(self):
+        self.assertEqual(
+            self.post("안부장 안녕", 1, room=f" {FRIEND} ", sender=f"{FRIEND} ").status_code, 200
+        )
+        self.client.post(
+            "/api/anbujang/rooms/seen/",
+            json.dumps({"rooms": [{"name": f"{FRIEND} ", "is_group": False}, {"name": " 새 방 ", "is_group": True}]}),
+            content_type="application/json", headers={"X-Anbujang-Key": KEY},
+        )
+        # 폰 앱은 이름을 그대로 비교하므로 저장은 받은 그대로, 아는 방은 새로 만들지 않는다
+        self.assertEqual(
+            sorted(Room.objects.values_list("name", "reply_allowed")), [(" 새 방 ", False), (FRIEND, True)]
+        )
+        self.client.force_login(get_user_model().objects.create_user("boss", is_staff=True))
+        room = Room.objects.get(name=" 새 방 ")
+        self.client.post(
+            f"/dashboard/anbujang/rooms/{room.pk}/edit/",
+            {"name": "새 방", "is_group": "1", "reply_allowed": "on", "told": "1"},
+        )
+        self.client.post("/dashboard/anbujang/rooms/add/", {"name": "새 방", "is_group": "1"})
+        self.assertEqual(list(Room.objects.filter(is_group=True).values_list("name", "reply_allowed")), [(" 새 방 ", True)])
+        for n, name in enumerate(("새 방", " 새 방 "), 2):
+            self.assertEqual(self.post("안부장 안녕", n, room=name, is_group=True).status_code, 200)
+        Room.objects.filter(pk=room.pk).update(reply_allowed=False)
+        self.assertEqual(self.post("안부장 안녕", 5, room="새 방", is_group=True).status_code, 403)
+
+
+class WordJoinTests(TestCase):
+    def test_particle_is_not_joined_with_next_word(self):
+        words = {"솔나방", "이식", "미국선녀벌레", "선녀벌레", "소나무재선충병", "우화시기", "뿌리", "이식시기"}
+        for text, expected in (
+            ("솔나방이 식은 뒤에", ["솔나방"]),
+            ("솔나방 이 식은", ["솔나방"]),
+            ("미국 선녀벌레", ["미국선녀벌레"]),
+            ("소나무 재선충병 우화 시기", ["소나무재선충병", "우화시기"]),
+            ("뿌리이식 시기", ["뿌리", "이식"]),
+            ("솔나방의 우화 시기", ["솔나방", "우화시기"]),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(library._pick_words(text, words), expected)

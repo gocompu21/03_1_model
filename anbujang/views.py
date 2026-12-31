@@ -110,15 +110,15 @@ def _remember(seen):
         Setting.load()
         Setting.objects.select_for_update().get(pk=1)
         now = timezone.now()
-        known = {
-            (r.name, r.is_group): r.pk
-            for r in Room.objects.filter(name__in={name for name, _ in seen})
-        }
-        Room.objects.filter(pk__in=[known[k] for k in seen if k in known]).update(
+        seen = {(name.strip(), is_group): name for name, is_group in seen}
+        known = {}
+        for pk, name, is_group in Room.objects.values_list("pk", "name", "is_group"):
+            known.setdefault((name.strip(), is_group), []).append(pk)
+        Room.objects.filter(pk__in=[pk for k in seen for pk in known.get(k, [])]).update(
             last_seen_at=now
         )
         room_left = MAX_AUTO_ROOMS - Room.objects.filter(auto_added=True).count()
-        new = [k for k in seen if k not in known][: max(room_left, 0)]
+        new = [(name, k[1]) for k, name in seen.items() if k not in known][: max(room_left, 0)]
         Room.objects.bulk_create(
             [
                 Room(
@@ -151,10 +151,7 @@ def messages(request):
     jpeg = _photo_bytes(data["image"])
     message, needs_answer = _receive(room, data)
     if needs_answer:
-        if jpeg:
-            message.photo = photos.store(room, data["image"]["client_id"], jpeg)
-            message.save(update_fields=["photo"])
-        _answer(message, jpeg)
+        _answer(message, data["image"], jpeg)
     return {"reply": message.reply_text, "message_id": message.pk}
 
 
@@ -245,12 +242,10 @@ def _allowed_room(data):
 
     1:1 방 이름은 상대 이름이라 보낸 사람도 같아야 한다. 단톡방은 누가 보내도 된다.
     """
-    if not data["is_group"] and data["sender"] != data["room"]:
+    if not data["is_group"] and data["sender"].strip() != data["room"].strip():
         raise ApiError(403, "room_not_allowed")
-    room = Room.objects.active().filter(
-        name=data["room"], is_group=data["is_group"], reply_allowed=True
-    ).first()
-    if room is None:
+    room = Room.objects.named(data["room"], data["is_group"])
+    if room is None or room.deleted_at or not room.reply_allowed:
         raise ApiError(403, "room_not_allowed")
     return room
 
@@ -348,9 +343,32 @@ def _said(message):
     return f"{' '.join(message.sender.split())}: {message.text}"
 
 
-def _answer(message, jpeg=None):
+def _answer(message, image=None, jpeg=None):
+    """답을 만들어 저장한다. 어디서 틀어지든 '실패'로 적어 바로 다시 물을 수 있게 한다."""
     message.model_name = settings.ANBUJANG_MODEL
     started = time.monotonic()
+    try:
+        if jpeg:
+            message.photo = photos.store(message.room, image["client_id"], jpeg)
+            message.save(update_fields=["photo"])
+        items = _make_reply(message, jpeg)
+        message.status = Message.Status.DONE
+    except Exception as e:
+        code = e.code if isinstance(e, gemini.GeminiError) else "internal"
+        message.error_code = code[:50]
+        message.status = Message.Status.FAILED
+        items = []
+    message.elapsed_ms = int((time.monotonic() - started) * 1000)
+    _save_result(message, items)
+    if message.status == Message.Status.FAILED:
+        logger.warning(
+            "anbujang: 답 만들기 실패 id=%s code=%s", message.pk, message.error_code
+        )
+        raise ApiError(502, "ai_failed")
+
+
+def _make_reply(message, jpeg):
+    """message 에 답을 채운다(저장은 하지 않는다). 링크로 붙일 사진들을 돌려준다."""
     earlier = _history(message)
     previous = earlier[-1].text if earlier else ""
     history = [
@@ -362,53 +380,43 @@ def _answer(message, jpeg=None):
         # 제미나이에 묻지 않고 정한 말로만 답한다. 링크도 만들지 않는다
         message.reply = GROUP_PHOTO_REPLY
         message.model_name = ""
-        message.status = Message.Status.DONE
-        message.replied_at = timezone.now()
-        message.elapsed_ms = int((time.monotonic() - started) * 1000)
-        message.save(
-            update_fields=["reply", "model_name", "status", "replied_at", "elapsed_ms"]
-        )
-        return
+        return []
     material = library.search(message.text, previous)
     message.sources = material.sources
     message.search_ms = material.ms
-    try:
-        answer = gemini.ask(
-            _said(message),
-            history,
-            message.room.is_group,
-            photo=jpeg,
-            material=material.text,
-            pictures=found.names if found.asked else None,
-        )
-    except Exception as e:
-        code = e.code if isinstance(e, gemini.GeminiError) else "internal"
-        message.error_code = code[:50]
-        message.status = Message.Status.FAILED
-        message.elapsed_ms = int((time.monotonic() - started) * 1000)
-        message.save(
-            update_fields=[
-                "error_code", "status", "elapsed_ms", "model_name",
-                "sources", "search_ms",
-            ]
-        )
-        logger.warning(
-            "anbujang: 답 만들기 실패 id=%s code=%s", message.pk, message.error_code
-        )
-        raise ApiError(502, "ai_failed") from None
-
+    answer = gemini.ask(
+        _said(message),
+        history,
+        message.room.is_group,
+        photo=jpeg,
+        material=material.text,
+        pictures=found.names if found.asked else None,
+    )
     message.reply = answer.text
     message.input_tokens = answer.input_tokens
     message.output_tokens = answer.output_tokens
-    message.status = Message.Status.DONE
-    message.replied_at = timezone.now()
-    message.elapsed_ms = int((time.monotonic() - started) * 1000)
+    return found.items
+
+
+RESULT_FIELDS = (
+    "status", "reply", "error_code", "model_name", "elapsed_ms", "replied_at",
+    "input_tokens", "output_tokens", "sources", "search_ms",
+)
+
+
+def _save_result(message, items):
+    """아직 내 차례일 때만 저장한다.
+
+    STALE_AFTER 가 지나 같은 글을 다른 요청이 다시 맡았으면 attempts 가 올라가 있다.
+    그때는 그쪽 결과를 덮지 않고 물러난다.
+    """
+    if message.status == Message.Status.DONE:
+        message.replied_at = timezone.now()
     with transaction.atomic():
-        message.save(
-            update_fields=[
-                "reply", "input_tokens", "output_tokens", "status",
-                "replied_at", "elapsed_ms", "model_name", "sources", "search_ms",
-            ]
-        )
-        if found.items:
-            PhotoLink.objects.create(message=message, items=found.items)
+        mine = Message.objects.filter(
+            pk=message.pk, attempts=message.attempts, status=Message.Status.PENDING
+        ).update(**{name: getattr(message, name) for name in RESULT_FIELDS})
+        if mine and items:
+            PhotoLink.objects.create(message=message, items=items)
+    if not mine:
+        raise ApiError(409, "in_progress")

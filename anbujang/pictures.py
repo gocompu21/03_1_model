@@ -88,7 +88,7 @@ def find(text, previous="", has_photo=False):
             items, unknown = _read(sentence, known)
             if items or unknown:
                 break
-        if not items:
+        if not items and not unknown:
             items = _read(after, known)[0]
         if not items and not unknown:
             items = _read(previous, known)[0]

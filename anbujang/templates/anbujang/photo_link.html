@@ -63,7 +63,7 @@ footer{margin-top:28px;padding-top:14px;border-top:1px solid #d9dfd6;color:#5564
     const box = document.querySelector('.lightbox'), img = box.querySelector('img');
     const closeButton = box.querySelector('.close');
     let scale = 1, x = 0, y = 0, opener = null;
-    let isPinching = false, isPanning = false, moved = false;
+    let isPinching = false, isPanning = false, moved = false, onEmpty = false;
     let startDistance = 0, startScale = 1, lastX = 0, lastY = 0;
     let lastTap = 0, tapX = 0, tapY = 0, lastTouch = 0;
 
@@ -113,15 +113,17 @@ footer{margin-top:28px;padding-top:14px;border-top:1px solid #d9dfd6;color:#5564
         if (e.key === 'Tab') { e.preventDefault(); closeButton.focus(); }
     });
 
-    img.addEventListener('touchstart', e => {
+    // 사진 밖 검은 여백에서 시작한 손짓도 받는다
+    box.addEventListener('touchstart', e => {
+        if (e.target === closeButton) return;
         e.preventDefault();
         lastTouch = Date.now();
         img.classList.remove('animating');
         if (e.touches.length === 2) {
             isPinching = true; isPanning = false; moved = true;
-            startDistance = distance(e.touches); startScale = scale;
+            startDistance = Math.max(distance(e.touches), 1); startScale = scale;
         } else if (e.touches.length === 1) {
-            moved = false; tapX = e.touches[0].clientX; tapY = e.touches[0].clientY;
+            moved = false; onEmpty = e.target === box; tapX = e.touches[0].clientX; tapY = e.touches[0].clientY;
             grab(e.touches[0]);
         }
     }, { passive: false });
@@ -136,16 +138,18 @@ footer{margin-top:28px;padding-top:14px;border-top:1px solid #d9dfd6;color:#5564
             if (isPanning) drag(t);
         }
     }, { passive: false });
-    img.addEventListener('touchend', e => {
+    box.addEventListener('touchend', e => {
+        if (e.target === closeButton) return;
         e.preventDefault();
         if (e.touches.length === 1) { isPinching = false; grab(e.touches[0]); return; }  // 두 손가락 → 한 손가락
         if (e.touches.length) return;
         isPinching = isPanning = false;
         if (moved) { lastTap = 0; return; }
+        if (onEmpty) { close(); return; }
         const now = Date.now();
         if (now - lastTap < 300) { toggle(tapX, tapY); lastTap = 0; } else lastTap = now;
     }, { passive: false });
-    img.addEventListener('touchcancel', () => { isPinching = isPanning = false; });
+    box.addEventListener('touchcancel', () => { isPinching = isPanning = false; });
 
     img.addEventListener('dblclick', e => { if (Date.now() - lastTouch > 600) toggle(e.clientX, e.clientY); });
     img.addEventListener('mousedown', e => { e.preventDefault(); img.classList.remove('animating'); grab(e); });

@@ -124,9 +124,12 @@ def add_room(request):
     data = _room_data(request)
     if data is None:
         return redirect("anbujang_panel:index")
-    room, created = Room.objects.get_or_create(
-        name=data["name"], is_group=data["is_group"]
-    )
+    room = Room.objects.named(data["name"], data["is_group"])
+    created = room is None
+    if created:
+        room, created = Room.objects.get_or_create(
+            name=data["name"], is_group=data["is_group"]
+        )
     if not created and room.deleted_at is None and not room.is_new:
         messages.error(request, f"추가하지 않았습니다. '{room.name}' 방은 이미 목록에 있습니다.")
         return redirect("anbujang_panel:index")
@@ -149,8 +152,8 @@ def edit_room(request, pk):
     data = _room_data(request, room)
     if data is None:
         return redirect("anbujang_panel:index")
-    other = Room.objects.filter(name=data["name"], is_group=data["is_group"]).first()
-    if other and other.pk != room.pk:
+    other = Room.objects.exclude(pk=room.pk).named(data["name"], data["is_group"])
+    if other:
         messages.error(
             request,
             f"고치지 않았습니다. '{other.name}' 방이 이미 있습니다. "
@@ -159,7 +162,8 @@ def edit_room(request, pk):
         return redirect("anbujang_panel:index")
     if room.is_group != data["is_group"]:
         room.context_from = timezone.now()
-    room.name = data["name"]
+    if room.name.strip() != data["name"]:  # 이름을 안 고쳤으면 폰이 알려 온 그대로 둔다
+        room.name = data["name"]
     room.is_group = data["is_group"]
     room.is_new = False
     room.reply_allowed = data["reply_allowed"]

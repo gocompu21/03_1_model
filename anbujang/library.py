@@ -157,9 +157,17 @@ def _pick_words(query, vocabulary):
     for token in tokens:
         spans.append((at, at + len(token)))
         at += len(token)
+    starts = {start for start, _ in spans}
 
     def word_at(position):
-        for n in range(min(longest, len(joined) - position), 1, -1):
+        # 띄어 쓴 이름('미국 선녀벌레')은 말의 첫머리에서만 다음 말과 이어 본다.
+        # '솔나방이 식은'의 '이식'처럼 조사와 이어지면 안 된다
+        token, limit = next(
+            (joined[s:e], e) for s, e in spans if s <= position < e
+        ) if position < len(joined) else ("", position)
+        if position in starts and not (len(token) == 1 and PARTICLES.fullmatch(token)):
+            limit = len(joined)
+        for n in range(min(longest, limit - position), 1, -1):
             if joined[position:position + n] in vocabulary:
                 return joined[position:position + n]
         return None

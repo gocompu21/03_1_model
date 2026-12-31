@@ -35,6 +35,16 @@ class ActiveRooms(models.QuerySet):
     def hidden(self):
         return self.filter(deleted_at__isnull=False)
 
+    def named(self, name, is_group):
+        """그 이름의 방. 앞뒤 공백은 가리지 않되, 글자까지 똑같은 방이 있으면 그것을 고른다.
+
+        폰 앱은 알림에 적힌 이름 그대로 비교하므로 저장된 이름은 다듬지 않는다.
+        """
+        plain = name.strip()
+        rows = self.filter(is_group=is_group, name__contains=plain)
+        same = [room for room in rows if room.name.strip() == plain]
+        return min(same, key=lambda room: (room.name != name, room.pk), default=None)
+
 
 class Room(models.Model):
     """카톡 방. 여기 있고 답장 허용이 켜진 방의 글만 받는다.
