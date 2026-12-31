@@ -292,7 +292,7 @@
 
             <dialog id="delete-{{ room.pk }}" aria-labelledby="delete-title-{{ room.pk }}">
                 <h3 id="delete-title-{{ room.pk }}">'{{ room.name }}' 방을 삭제할까요?</h3>
-                <p>목록에서 빠지고 답장이 멈춥니다. <strong>대화 기록은 지워지지 않습니다.</strong> '숨긴 방 보기'에서 되돌리거나 같은 방을 다시 추가하면 기록이 이어집니다. 알림이 또 와도 저절로 올라오지 않습니다.</p>
+                <p>목록에서 빠지고 답장이 멈춥니다. <strong>대화 기록은 지워지지 않습니다.</strong> '숨긴 방 보기'에서 되돌리거나 같은 방을 다시 추가하면 기록이 이어집니다. 알림이 또 와도 저절로 올라오지 않습니다. 다만 직접 추가하고 대화가 없었던 방은 알림이 오면 '새로 발견된 방'에 꺼진 채로 다시 올라옵니다.</p>
                 <form method="post" action="{% url 'anbujang_panel:delete_room' room.pk %}" class="dialog-buttons">
                     {% csrf_token %}
                     <button type="button" class="plain" data-close>취소</button>

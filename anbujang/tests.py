@@ -210,7 +210,7 @@ class MessagesApiTests(TestCase):
 
     def test_seen_rooms_arrive_switched_off(self):
         off = Room.objects.create(name="꺼진방", is_group=True)
-        hidden = Room.objects.create(name="숨긴방", is_group=True, deleted_at=timezone.now())
+        hidden = Room.objects.create(name="숨긴방", is_group=True, deleted_at=timezone.now(), auto_added=True)
         r = self.seen([
             {"name": "모임방", "is_group": True, "enabled": True, "reply_allowed": True, "text": "비밀"},
             {"name": "모임방", "is_group": True},
@@ -235,6 +235,23 @@ class MessagesApiTests(TestCase):
         self.assertNotIn("비밀", str(list(Room.objects.values())))
         self.assertError(self.post(room="모임방", is_group=True), 403, "room_not_allowed")
         self.assertNothingSaved()
+
+    def test_hand_added_and_deleted_room_is_found_again(self):
+        gone = {"is_group": True, "deleted_at": timezone.now()}
+        room = Room.objects.create(name="손으로방", reply_allowed=True, **gone)
+        Room.objects.filter(pk=room.pk).update(created_at=timezone.now() - timedelta(days=3))
+        talked = Room.objects.create(name="대화방", **gone)
+        self.add(1, room=talked)
+        r = self.seen([{"name": "손으로방 ", "is_group": True}, {"name": "대화방", "is_group": True}]).json()
+        self.assertEqual(r["added"], [{"name": "손으로방 ", "is_group": True}])
+        room.refresh_from_db()
+        self.assertEqual((room.is_new, room.reply_allowed, room.deleted_at), (True, False, None))
+        talked.refresh_from_db()
+        self.assertIsNotNone(talked.deleted_at)
+        # 다시 숨기면 그때부터는 올라오지 않는다
+        Room.objects.filter(pk=room.pk).update(deleted_at=timezone.now())
+        self.assertEqual(self.seen([{"name": "손으로방 ", "is_group": True}]).json()["added"], [])
+        self.assertEqual(Room.objects.count(), 3)
 
     def test_seen_rooms_limits(self):
         many = [{"name": f"방{i}", "is_group": True} for i in range(320)]
@@ -1340,7 +1357,7 @@ class NotifyTests(TestCase):
 
     def test_added_has_only_new_rooms(self):
         Room.objects.create(name="꺼진방", is_group=True)
-        Room.objects.create(name="숨긴방", is_group=True, deleted_at=timezone.now())
+        Room.objects.create(name="숨긴방", is_group=True, deleted_at=timezone.now(), auto_added=True)
         r = self.seen(
             (FRIEND, False), ("꺼진방", True), ("숨긴방", True),
             ("새방", True), ("새방", True), ("새방 ", True), ("새방", False),

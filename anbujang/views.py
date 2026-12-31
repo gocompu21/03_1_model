@@ -115,6 +115,7 @@ def _remember(seen):
     """처음 보는 방은 꺼진 채로 넣고, 아는 방은 마지막 알림 시각만 바꾼다.
 
     알려 온 방 가운데 자동 등록된 지 1시간이 안 된 '새로 발견된 방'을 돌려준다.
+    손으로 추가했다가 지운 방은 대화가 없었으면 새로 발견된 것으로 다시 올린다.
     앱이 응답을 못 받고 다시 물어도 빠지지 않는다. 두 번 알리지 않는 것은 앱이 맡는다.
     """
     with transaction.atomic():
@@ -129,6 +130,14 @@ def _remember(seen):
             last_seen_at=now
         )
         room_left = MAX_AUTO_ROOMS - Room.objects.filter(auto_added=True).count()
+        for pk, name in [(known[k][0], name) for k, name in seen.items() if len(known.get(k, [])) == 1]:
+            if room_left <= 0:
+                break
+            room_left -= Room.objects.hidden().filter(
+                pk=pk, auto_added=False, messages=None, photos=None
+            ).update(
+                name=name, deleted_at=None, reply_allowed=False, is_new=True, auto_added=True, created_at=now
+            )
         new = [(name, k[1]) for k, name in seen.items() if k not in known][: max(room_left, 0)]
         Room.objects.bulk_create(
             [
