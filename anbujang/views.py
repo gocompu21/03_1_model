@@ -4,7 +4,7 @@ POST /api/anbujang/messages/  카톡 글을 받아 답을 돌려준다
 GET  /api/anbujang/rooms/     방 목록을 준다
 POST /api/anbujang/rooms/seen/  알림이 온 방을 알려 온다(꺼진 채로 등록)
 
-다른 앱에 기대는 곳은 자료를 찾는 library.py 뿐이므로
+다른 앱에 기대는 곳은 자료를 찾는 library.py 와 사진을 찾는 pictures.py 뿐이므로
 나중에 서브도메인으로 떼어 낼 때 이 앱 폴더와 ANBUJANG_* 설정만 옮기면 된다.
 """
 
@@ -22,8 +22,8 @@ from django.utils.crypto import constant_time_compare
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 
-from . import gemini, library, photos, usage
-from .models import Message, Room, Setting
+from . import gemini, library, photos, pictures, usage
+from .models import Message, PhotoLink, Room, Setting
 
 logger = logging.getLogger(__name__)
 
@@ -154,7 +154,7 @@ def messages(request):
             message.photo = photos.store(room, data["image"]["client_id"], jpeg)
             message.save(update_fields=["photo"])
         _answer(message, jpeg)
-    return {"reply": message.reply, "message_id": message.pk}
+    return {"reply": message.reply_text, "message_id": message.pk}
 
 
 def _check_key(request):
@@ -330,17 +330,14 @@ def _save_limited(room, data, message, now):
 
 
 def _history(message):
+    """같은 방에서 바로 앞에 답한 글들. 오래된 것부터."""
     room = message.room
     rows = Message.objects.filter(
         room=room, status=Message.Status.DONE, pk__lt=message.pk
     )
     if room.context_from:
         rows = rows.filter(received_at__gte=room.context_from)
-    rows = rows.order_by("-pk")[:HISTORY_TURNS]
-    return [
-        (_said(m) + ("\n(사진을 함께 보냄)" if m.photo_id else ""), m.reply)
-        for m in reversed(rows)
-    ]
+    return list(reversed(rows.select_related("room").order_by("-pk")[:HISTORY_TURNS]))
 
 
 def _said(message):
@@ -353,9 +350,14 @@ def _said(message):
 def _answer(message, jpeg=None):
     message.model_name = settings.ANBUJANG_MODEL
     started = time.monotonic()
-    history = _history(message)
-    previous = history[-1][0] if history else ""
+    earlier = _history(message)
+    previous = earlier[-1].text if earlier else ""
+    history = [
+        (_said(m) + ("\n(사진을 함께 보냄)" if m.photo_id else ""), m.reply)
+        for m in earlier
+    ]
     material = library.search(message.text, previous)
+    found = pictures.find(message.text, previous, has_photo=jpeg is not None)
     message.sources = material.sources
     message.search_ms = material.ms
     try:
@@ -365,6 +367,7 @@ def _answer(message, jpeg=None):
             message.room.is_group,
             photo=jpeg,
             material=material.text,
+            pictures=found.names if found.asked else None,
         )
     except Exception as e:
         code = e.code if isinstance(e, gemini.GeminiError) else "internal"
@@ -388,9 +391,12 @@ def _answer(message, jpeg=None):
     message.status = Message.Status.DONE
     message.replied_at = timezone.now()
     message.elapsed_ms = int((time.monotonic() - started) * 1000)
-    message.save(
-        update_fields=[
-            "reply", "input_tokens", "output_tokens", "status",
-            "replied_at", "elapsed_ms", "model_name", "sources", "search_ms",
-        ]
-    )
+    with transaction.atomic():
+        message.save(
+            update_fields=[
+                "reply", "input_tokens", "output_tokens", "status",
+                "replied_at", "elapsed_ms", "model_name", "sources", "search_ms",
+            ]
+        )
+        if found.items:
+            PhotoLink.objects.create(message=message, items=found.items)

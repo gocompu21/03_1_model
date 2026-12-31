@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<title>{{ title }}</title>
+{% if sections %}
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="안부장">
+<meta property="og:title" content="{{ title }}">
+<meta property="og:description" content="{{ summary|truncatechars:90 }}">
+<meta property="og:url" content="{{ url }}">
+<meta property="og:image" content="{{ og_image }}">
+{% endif %}
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f7f4;color:#1f2a22;font-family:-apple-system,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;line-height:1.6;word-break:keep-all;overflow-wrap:anywhere}
+main{max-width:760px;margin:0 auto;padding:20px 16px 32px}
+h1{font-size:1.5rem;line-height:1.35;margin:0 0 12px}
+section+section{margin-top:36px}
+.shot{display:block;width:100%;padding:0;border:0;background:none;cursor:zoom-in;margin:0 0 10px}
+.shot img{display:block;width:100%;height:auto;border-radius:10px;background:#e6eae3}
+.shot:focus-visible,.close:focus-visible{outline:3px solid #2e7d4f;outline-offset:3px}
+dl{margin:14px 0 0;display:grid;grid-template-columns:auto 1fr;gap:6px 14px}
+dt{color:#55645a;white-space:nowrap}
+dd{margin:0}
+.hint{color:#55645a;font-size:.9rem;margin:0 0 10px}
+footer{margin-top:28px;padding-top:14px;border-top:1px solid #d9dfd6;color:#55645a;font-size:.9rem}
+.lightbox{position:fixed;inset:0;background:rgba(0,0,0,.93);display:none;align-items:center;justify-content:center;overflow:hidden;z-index:10;touch-action:none}
+.lightbox.open{display:flex}
+.lightbox-img{max-width:100vw;max-height:100vh;max-height:100dvh;touch-action:none;will-change:transform;transform-origin:center center;user-select:none;-webkit-user-drag:none;cursor:grab}
+.lightbox-img.animating{transition:transform .25s ease-out}
+.close{position:fixed;top:12px;right:12px;width:48px;height:48px;border:0;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;font-size:28px;line-height:1;cursor:pointer}
+@media (prefers-reduced-motion:reduce){.lightbox-img.animating{transition:none}}
+</style>
+</head>
+<body>
+<main>
+{% if sections %}
+<p class="hint">사진을 누르면 크게 볼 수 있습니다.</p>
+{% for s in sections %}
+<section>
+    <h1>{{ s.name }}</h1>
+    {% for src in s.images %}<button type="button" class="shot" aria-label="{{ s.name }} 사진 크게 보기"><img src="{{ src }}" alt="{{ s.name }} 사진"></button>
+    {% endfor %}
+    {% if s.facts %}<dl>{% for label, value in s.facts %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>{% endif %}
+</section>
+{% endfor %}
+<footer>studynamu 학습 사진입니다. 이 페이지는 {{ expires_at|date:"Y년 n월 j일" }}에 닫힙니다.</footer>
+{% else %}
+<h1>{{ title }}</h1>
+<p>{% if expired %}보여 드리는 기간이 지나 닫혔습니다.{% else %}주소가 맞지 않거나 없어진 페이지입니다.{% endif %} 카톡에서 안부장에게 사진을 다시 달라고 해 주세요.</p>
+{% endif %}
+</main>
+{% if sections %}
+<div class="lightbox" role="dialog" aria-modal="true" aria-label="사진 크게 보기">
+    <img class="lightbox-img" alt="" draggable="false">
+    <button type="button" class="close" aria-label="닫기">&times;</button>
+</div>
+<script>
+(function () {
+    const box = document.querySelector('.lightbox'), img = box.querySelector('img');
+    const closeButton = box.querySelector('.close');
+    let scale = 1, x = 0, y = 0, opener = null;
+    let isPinching = false, isPanning = false, moved = false;
+    let startDistance = 0, startScale = 1, lastX = 0, lastY = 0;
+    let lastTap = 0, tapX = 0, tapY = 0, lastTouch = 0;
+
+    function draw() {
+        // 화면 밖으로 나간 만큼만 옮길 수 있다
+        const maxX = Math.max(0, (img.offsetWidth * scale - innerWidth) / 2) / scale;
+        const maxY = Math.max(0, (img.offsetHeight * scale - innerHeight) / 2) / scale;
+        x = Math.min(Math.max(x, -maxX), maxX);
+        y = Math.min(Math.max(y, -maxY), maxY);
+        img.style.transform = `scale(${scale}) translate(${x}px, ${y}px)`;
+    }
+    function reset() { scale = 1; x = y = 0; isPinching = isPanning = false; img.classList.remove('animating'); draw(); }
+    function open(button) {
+        opener = button;
+        const small = button.querySelector('img');
+        img.src = small.src; img.alt = small.alt;
+        box.classList.add('open');
+        document.body.style.overflow = 'hidden';
+        reset();
+        closeButton.focus();
+    }
+    function close() {
+        box.classList.remove('open');
+        document.body.style.overflow = '';
+        if (opener) opener.focus();
+    }
+    // 누른 자리를 가운데 두고 2.5배, 다시 누르면 원래대로
+    function toggle(px, py) {
+        img.classList.add('animating');
+        if (scale > 1) { scale = 1; x = y = 0; }
+        else { scale = 2.5; x = innerWidth / 2 - px; y = innerHeight / 2 - py; }
+        draw();
+    }
+    const distance = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    function grab(point) { isPanning = scale > 1; lastX = point.clientX; lastY = point.clientY; }
+    function drag(point) {
+        x += (point.clientX - lastX) / scale; y += (point.clientY - lastY) / scale;
+        lastX = point.clientX; lastY = point.clientY; draw();
+    }
+
+    document.querySelectorAll('.shot').forEach(b => b.addEventListener('click', () => open(b)));
+    closeButton.addEventListener('click', close);
+    box.addEventListener('click', e => { if (e.target === box) close(); });
+    document.addEventListener('keydown', e => {
+        if (!box.classList.contains('open')) return;
+        if (e.key === 'Escape') close();
+        if (e.key === 'Tab') { e.preventDefault(); closeButton.focus(); }
+    });
+
+    img.addEventListener('touchstart', e => {
+        e.preventDefault();
+        lastTouch = Date.now();
+        img.classList.remove('animating');
+        if (e.touches.length === 2) {
+            isPinching = true; isPanning = false; moved = true;
+            startDistance = distance(e.touches); startScale = scale;
+        } else if (e.touches.length === 1) {
+            moved = false; tapX = e.touches[0].clientX; tapY = e.touches[0].clientY;
+            grab(e.touches[0]);
+        }
+    }, { passive: false });
+    box.addEventListener('touchmove', e => {
+        e.preventDefault();
+        if (isPinching && e.touches.length === 2) {
+            scale = Math.min(Math.max(startScale * distance(e.touches) / startDistance, 1), 5);
+            draw();
+        } else if (e.touches.length === 1) {
+            const t = e.touches[0];
+            if (Math.hypot(t.clientX - tapX, t.clientY - tapY) > 10) moved = true;
+            if (isPanning) drag(t);
+        }
+    }, { passive: false });
+    img.addEventListener('touchend', e => {
+        e.preventDefault();
+        if (e.touches.length === 1) { isPinching = false; grab(e.touches[0]); return; }  // 두 손가락 → 한 손가락
+        if (e.touches.length) return;
+        isPinching = isPanning = false;
+        if (moved) { lastTap = 0; return; }
+        const now = Date.now();
+        if (now - lastTap < 300) { toggle(tapX, tapY); lastTap = 0; } else lastTap = now;
+    }, { passive: false });
+    img.addEventListener('touchcancel', () => { isPinching = isPanning = false; });
+
+    img.addEventListener('dblclick', e => { if (Date.now() - lastTouch > 600) toggle(e.clientX, e.clientY); });
+    img.addEventListener('mousedown', e => { e.preventDefault(); img.classList.remove('animating'); grab(e); });
+    addEventListener('mousemove', e => { if (isPanning) drag(e); });
+    addEventListener('mouseup', () => { isPanning = false; });
+    box.addEventListener('wheel', e => {
+        e.preventDefault(); img.classList.remove('animating');
+        scale = Math.min(Math.max(scale * (e.deltaY < 0 ? 1.15 : 1 / 1.15), 1), 5); draw();
+    }, { passive: false });
+    addEventListener('resize', draw);
+})();
+</script>
+{% endif %}
+</body>
+</html>

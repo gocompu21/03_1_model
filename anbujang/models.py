@@ -1,8 +1,12 @@
+import secrets
+from datetime import timedelta
+
 from django.conf import settings
 from django.core.files.storage import FileSystemStorage
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import Q
+from django.urls import reverse
 from django.utils import timezone
 
 
@@ -152,3 +156,53 @@ class Message(models.Model):
     @property
     def seconds(self):
         return round((self.elapsed_ms or 0) / 1000, 1)
+
+    @property
+    def reply_text(self):
+        """카톡으로 나가는 글. 사진 링크는 reply 에 넣지 않고 여기서 붙인다.
+
+        reply 는 다음 물음의 문맥으로 제미나이에 가므로 주소가 섞이면 안 된다.
+        """
+        link = getattr(self, "photo_link", None)
+        if link is None:
+            return self.reply
+        return f"{self.reply}\n\n{link.title}\n{link.url}"
+
+
+LINK_DAYS = 30
+
+
+def link_token():
+    return secrets.token_hex(16)
+
+
+def link_expiry():
+    return timezone.now() + timedelta(days=LINK_DAYS)
+
+
+class PhotoLink(models.Model):
+    """답에 붙여 보낸 studynamu 사진 링크. 사진을 새로 올려도 이어지게 이름으로 적는다."""
+
+    message = models.OneToOneField(
+        Message, on_delete=models.CASCADE, related_name="photo_link", verbose_name="메시지"
+    )
+    token = models.CharField("주소", max_length=64, unique=True, default=link_token)
+    items = models.JSONField("사진 이름", default=list)
+    created_at = models.DateTimeField("만든 시각", default=timezone.now)
+    expires_at = models.DateTimeField("닫히는 시각", default=link_expiry)
+
+    class Meta:
+        verbose_name = "사진 링크"
+        verbose_name_plural = "사진 링크"
+
+    @property
+    def title(self):
+        return f"{', '.join(item['name'] for item in self.items)} 사진 보기"
+
+    @property
+    def url(self):
+        return settings.SITE_URL + reverse("anbujang_photo:page", args=[self.token])
+
+    @property
+    def is_open(self):
+        return self.expires_at > timezone.now()

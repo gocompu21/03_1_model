@@ -51,6 +51,7 @@ urlpatterns = [
     path("dashboard/", include("dashboard.urls")),
     path("poll/", include("poll.urls")),
     path("api/anbujang/", include("anbujang.urls")),
+    path("anbujang/photo/", include("anbujang.photo_urls")),
 ]
 
 if settings.DEBUG:

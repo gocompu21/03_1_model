@@ -13,7 +13,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
 from . import gemini, library, usage, views
-from .models import Message, Photo, Room, Setting
+from .models import LINK_DAYS, Message, Photo, Room, Setting
 
 PAGE_SIZE = 20
 
@@ -39,7 +39,7 @@ def index(request):
     limit = Setting.load().daily_limit
     used = usage.used_today().count()
 
-    rows = Message.objects.select_related("room", "photo")
+    rows = Message.objects.select_related("room", "photo", "photo_link")
     failed_only = request.GET.get("failed") == "1"
     if failed_only:
         rows = rows.filter(status=Message.Status.FAILED)
@@ -61,6 +61,7 @@ def index(request):
         "page": Paginator(rows, PAGE_SIZE).get_page(request.GET.get("page")),
         "failed_only": failed_only,
         "material_chars": library.MAX_TOTAL,
+        "link_days": LINK_DAYS,
         "server_rate": views.RATE_LIMIT,
         "history_turns": views.HISTORY_TURNS,
         "max_text": views.MAX_TEXT_LENGTH,

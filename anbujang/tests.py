@@ -9,14 +9,15 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.core.files.base import ContentFile
 from django.core.management import call_command
 from django.db import connection
 from django.test import Client, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
-from . import gemini, library, photos, usage
-from .models import Message, Photo, Room, Setting, photo_storage
+from . import gemini, library, photos, pictures, usage
+from .models import Message, Photo, PhotoLink, Room, Setting, photo_storage
 
 URL = "/api/anbujang/messages/"
 KEY = "unit-test-key"
@@ -87,7 +88,7 @@ class MessagesApiTests(TestCase):
     def test_success(self):
         depth = len(connection.savepoint_ids)
 
-        def fake(text, history, is_group, photo, material):
+        def fake(text, history, is_group, photo, material, pictures):
             # 답을 만들 때 이미 저장되어 있고, 트랜잭션을 잡고 있지 않다
             self.assertEqual(Message.objects.get().status, "pending")
             self.assertEqual(len(connection.savepoint_ids), depth)
@@ -826,3 +827,246 @@ class LibraryTests(TestCase):
             self.assertIn("찾지 못했습니다", call.call_args.kwargs["config"].system_instruction)
             gemini.ask("안녕", material="자료 {글}")
             self.assertIn("자료 {글}", call.call_args.kwargs["config"].system_instruction)
+
+
+@override_settings(ANBUJANG_KEY=KEY, ANBUJANG_MODEL="fake-model", SITE_URL="https://site.test")
+class PictureLinkTests(TestCase):
+    """studynamu 사진을 링크로 보내기"""
+
+    def setUp(self):
+        media = tempfile.TemporaryDirectory()
+        self.addCleanup(media.cleanup)
+        settings_patch = override_settings(MEDIA_ROOT=media.name)
+        settings_patch.enable()
+        self.addCleanup(settings_patch.disable)
+
+        from diseaseid.models import DiseaseCourse, DiseaseQuestion
+        from pestid.models import PestCourse, PestQuestion
+        from treeid.models import TreeCourse, TreeQuestion
+
+        self.pest, self.disease, self.tree = PestQuestion, DiseaseQuestion, TreeQuestion
+        courses = {
+            PestQuestion: PestCourse.objects.create(name="가"),
+            DiseaseQuestion: DiseaseCourse.objects.create(name="나"),
+            TreeQuestion: TreeCourse.objects.create(name="다"),
+        }
+        for model, names in (
+            (PestQuestion, ("솔나방", "선녀벌레", "미국선녀벌레", "하늘소", "매미나방", "붉은매미나방", "돈나무이")),
+            (DiseaseQuestion, ("흰가루병", "사철나무 흰가루병", "벚나무류 갈색고약병", "소나무재선충병",
+                               "화상병(불마름병)", "백색부후", "백색부후")),
+            (TreeQuestion, ("곰솔", "등", "돈나무", "이대")),
+        ):
+            for name in names:
+                model.objects.create(
+                    course=courses[model], name=name,
+                    image=ContentFile(b"studynamu " + name.encode(), name="x.jpg"),
+                )
+        PestQuestion.objects.filter(name="솔나방").update(
+            taxon_order="나비목", taxon_family="솔나방과", main_host="소나무, 곰솔",
+            occurrence="1회", overwinter="5령유충, 유충",
+        )
+        self.room = Room.objects.create(name=FRIEND, reply_allowed=True)
+        patcher = patch("anbujang.gemini.ask", return_value=gemini.Answer("송충이로 잘 알려져 있습니다.", 1, 1))
+        self.ask = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def names(self, text, previous="", **kw):
+        found = pictures.find(text, previous, **kw)
+        return found.names if found.asked else None
+
+    def post(self, text, n=1, **kw):
+        body = {
+            "client_id": f"p{n}", "room": FRIEND, "sender": FRIEND, "text": text,
+            "sent_at": 1798727000123, "is_group": False, **kw,
+        }
+        return self.client.post(
+            URL, json.dumps(body), content_type="application/json", headers={"X-Anbujang-Key": KEY}
+        )
+
+    def link(self, text="안부장, 솔나방 사진 보여 줘"):
+        self.assertEqual(self.post(text).status_code, 200)
+        return PhotoLink.objects.get()
+
+    def test_exact_names(self):
+        for text, expected in (
+            ("안부장, 솔나방 사진 보여 줘", ["솔나방"]),
+            ("안부장 솔나방 사진", ["솔나방"]),
+            ("솔나방 유충 사진 좀 보내줘 안부장", ["솔나방"]),
+            ("솔나방 월동태 알려주고 사진도 보여줘", ["솔나방"]),
+            ("솔나방 알아? 사진 보여줘", ["솔나방"]),
+            ("사진 보여줘, 솔나방", ["솔나방"]),
+            ("송충이 사진 있어?", ["솔나방"]),
+            ("선녀벌레 사진 보여줘", ["선녀벌레"]),
+            ("미국선녀벌레 사진 보여줘", ["미국선녀벌레"]),
+            ("미국 선녀벌레 사진 보여줘", ["미국선녀벌레"]),
+            ("붉은 매미나방 사진 보여줘", ["붉은매미나방"]),
+            ("솔나방이랑 매미나방 사진 보여줘", ["솔나방", "매미나방"]),
+            ("솔나방 말고 매미나방 사진 보여줘", ["매미나방"]),
+            ("사철나무 흰가루병 사진 부탁해", ["사철나무 흰가루병"]),
+            ("흰가루병 사진 보여줘", ["흰가루병"]),
+            ("벚나무 갈색고약병 사진 보여줘", ["벚나무류 갈색고약병"]),
+            ("불마름병 사진 보고 싶어", ["화상병(불마름병)"]),
+            ("재선충병 이미지 보여줘", ["소나무재선충병"]),
+            ("등나무 사진 보여줘", ["등"]),
+            ("돈나무 사진 보여줘", ["돈나무"]),
+            ("돈나무이 사진 보여줘", ["돈나무이"]),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self.names(text), expected)
+
+    def test_asked_but_no_such_picture(self):
+        for text in (
+            "장수하늘소 사진 보여줘", "장수 하늘소 사진 보여줘", "장수하늘소는 사진 있어?",
+            "소나무 흰가루병 사진 보여줘", "곰솔 흰가루병 사진 보여줘", "밤나무에 생기는 흰가루병 사진 보여줘",
+            "두리안 사진 보여줘", "우리 가족 사진 보여줘", "외래선녀벌레 사진 보여줘",
+            "선녀벌레약 사진 보여줘", "이대로 사진 보여줘", "장수하늘소 알아? 사진 보여줘", "사진 보여줘",
+        ):
+            with self.subTest(text=text):
+                # 앞에서 솔나방을 물었어도 다른 것을 달라는데 솔나방을 보내지 않는다
+                previous = "" if text == "사진 보여줘" else "솔나방이 뭐야"
+                self.assertEqual(self.names(text, previous), [])
+
+    def test_not_a_request(self):
+        for text in (
+            "솔나방 월동태가 뭐야", "이 사진 뭐야", "솔나방 사진 찍는 법 알려줘", "사진 보냈어",
+            "솔나방 사진 보고 설명해 줘", "사진 보내 줄게", "사진 보여줘서 고마워", "솔나방 사진은 어디서 찍어?",
+            "내가 사진 보내면 봐 줄 수 있어?", "사진 크기가 작다", "",
+        ):
+            with self.subTest(text=text):
+                self.assertIsNone(self.names(text))
+        self.assertIsNone(self.names("이거 솔나방 사진", has_photo=True))
+
+    def test_follow_up(self):
+        self.assertEqual(self.names("사진도 보여줘", "솔나방 월동태가 뭐야?"), ["솔나방"])
+        self.assertEqual(self.names("고마워. 그거 사진도 보여줘", "솔나방 월동태가 뭐야?"), ["솔나방"])
+        self.assertEqual(self.names("사진도 보여줘", "장수 하늘소가 뭐야?"), [])
+
+    def test_file_missing_means_none(self):
+        self.pest.objects.filter(name="솔나방").update(image="pestid/gone.jpg")
+        self.assertEqual(self.names("솔나방 사진 보여줘"), [])
+
+    def test_link_is_added_by_server_and_kept(self):
+        first = self.post("안부장, 솔나방 사진 보여 줘").json()["reply"]
+        link = PhotoLink.objects.get()
+        self.assertRegex(link.token, r"^[0-9a-f]{32}$")
+        self.assertEqual(
+            first,
+            "송충이로 잘 알려져 있습니다.\n\n솔나방 사진 보기\n"
+            f"https://site.test/anbujang/photo/{link.token}/",
+        )
+        self.assertEqual(self.post("안부장, 솔나방 사진 보여 줘").json()["reply"], first)
+        self.assertEqual(PhotoLink.objects.count(), 1)
+        self.assertEqual(self.ask.call_args.kwargs["pictures"], ["솔나방"])
+        self.assertAlmostEqual(link.expires_at, timezone.now() + timedelta(days=30), delta=timedelta(minutes=1))
+        # 다음 물음의 문맥으로 주소가 제미나이에 가지 않는다
+        self.post("그럼 방제는?", 2)
+        self.assertNotIn("site.test", str(self.ask.call_args))
+        self.assertIsNone(self.ask.call_args.kwargs["pictures"])
+
+    def test_no_link_when_not_found_or_failed(self):
+        self.assertEqual(self.post("장수하늘소 사진 보여줘").json()["reply"], "송충이로 잘 알려져 있습니다.")
+        self.assertEqual(self.ask.call_args.kwargs["pictures"], [])
+        self.ask.side_effect = gemini.GeminiError("gemini_timeout")
+        with self.assertLogs("anbujang.views", "WARNING"):
+            self.assertEqual(self.post("솔나방 사진 보여줘", 2).status_code, 502)
+        self.assertEqual(PhotoLink.objects.count(), 0)
+
+    def test_group_follow_up(self):
+        Room.objects.create(name="모임", is_group=True, reply_allowed=True)
+        self.post("안부장 솔나방이 뭐야", 1, room="모임", is_group=True)
+        self.assertIn("솔나방 사진 보기", self.post("안부장 사진도 보여줘", 2, room="모임", is_group=True).json()["reply"])
+
+    def test_page_and_image(self):
+        link = self.link()
+        path = f"/anbujang/photo/{link.token}/"
+        r = self.client.get(path)
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("noindex", r["X-Robots-Tag"])
+        self.assertEqual(r["Referrer-Policy"], "no-referrer")
+        html = r.content.decode()
+        for part in (
+            '<meta name="robots" content="noindex', 'property="og:title" content="솔나방 사진"',
+            f'property="og:image" content="https://site.test{path}0.jpg"', "나비목 솔나방과", "소나무, 곰솔", "5령유충",
+        ):
+            self.assertIn(part, html)
+        for hidden in (FRIEND, "보여 줘", "송충이로", "/media/"):
+            self.assertNotIn(hidden, html)
+        image = self.client.get(path + "0.jpg")
+        self.assertEqual(b"".join(image.streaming_content), "studynamu 솔나방".encode())
+        self.assertIn("noindex", image["X-Robots-Tag"])
+        self.assertEqual(self.client.get(path + "1.jpg").status_code, 404)
+        self.assertEqual(self.client.post(path).status_code, 405)
+
+    def test_same_name_shows_every_picture(self):
+        link = self.link("백색부후 사진 보여줘")
+        self.assertEqual(self.client.get(f"/anbujang/photo/{link.token}/").content.count(b'class="shot"'), 2)
+
+    def test_survives_reimport(self):
+        link = self.link()
+        row = self.pest.objects.get(name="솔나방")
+        row.delete()
+        row.pk = None
+        row.save()
+        image = self.client.get(f"/anbujang/photo/{link.token}/0.jpg")
+        self.assertEqual(image.status_code, 200)
+        b"".join(image.streaming_content)  # 다 읽어야 파일이 닫힌다
+
+    def test_expired_and_unknown(self):
+        link = self.link()
+        path = f"/anbujang/photo/{link.token}/"
+        PhotoLink.objects.update(expires_at=timezone.now())
+        for url, status in (
+            (path, 410), (path + "0.jpg", 410), (f"/anbujang/photo/{'0' * 32}/", 404),
+            (f"/anbujang/photo/{'0' * 32}/0.jpg", 404), (f"/anbujang/photo/{link.pk}/", 404),
+        ):
+            with self.subTest(url=url):
+                r = self.client.get(url)
+                self.assertEqual(r.status_code, status)
+                self.assertNotIn("솔나방", r.content.decode())
+                self.assertIn("noindex", r["X-Robots-Tag"])
+
+    def test_private_photos_never_leave(self):
+        secret = tempfile.NamedTemporaryFile(suffix=".jpg", delete=False)
+        secret.write(b"private")
+        secret.close()
+        self.addCleanup(os.unlink, secret.name)
+        Photo.objects.create(room=self.room, client_id="s", file="202701/secret.jpg")
+        link = self.link()
+        path = f"/anbujang/photo/{link.token}/"
+        for items in (
+            [{"kind": "anbujang", "name": "솔나방"}], [{"kind": "photo", "name": "secret"}],
+            [{"kind": "pestid", "name": "202701/secret.jpg"}], [{}], [],
+        ):
+            with self.subTest(items=items):
+                PhotoLink.objects.update(items=items)
+                self.assertEqual(self.client.get(path).status_code, 404)
+                self.assertEqual(self.client.get(path + "0.jpg").status_code, 404)
+        PhotoLink.objects.update(items=[{"kind": "pestid", "name": "솔나방"}])
+        for image in ("../private/anbujang/202701/secret.jpg", "pestid/../../private/anbujang/s.jpg",
+                      "private/anbujang/s.jpg", secret.name, "pestid/..\\s.jpg", ""):
+            with self.subTest(image=image):
+                self.pest.objects.filter(name="솔나방").update(image=image[-100:])
+                self.assertEqual(self.client.get(path + "0.jpg").status_code, 404)
+
+    def test_panel_shows_link(self):
+        link = self.link()
+        self.client.force_login(get_user_model().objects.create_user("boss", is_staff=True))
+        self.assertContains(self.client.get("/dashboard/anbujang/"), link.url)
+        PhotoLink.objects.update(expires_at=timezone.now())
+        r = self.client.get("/dashboard/anbujang/")
+        self.assertContains(r, "기간이 지나 닫힘")
+        self.assertNotContains(r, link.token)
+
+
+class ReplyAddressTests(TestCase):
+    def test_model_addresses_are_removed(self):
+        for text, expected in (
+            ("여기 있습니다. https://studynamu.com/photo/1.jpg 보세요.", "여기 있습니다. 보세요."),
+            ("[솔나방 사진](https://a.b/c) 입니다.", "솔나방 사진 입니다."),
+            ("사진(www.example.com/x)입니다.", "사진입니다."),
+            ("studynamu.com/pestid/에 있습니다.", "에 있습니다."),
+            ("설명입니다.\n링크: http://x.kr/1", "설명입니다."),
+            ("pH는 5.5입니다. 1.5m, Node.js, a@naver.com", "pH는 5.5입니다. 1.5m, Node.js, a@naver.com"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(gemini.clean_reply(text), expected)

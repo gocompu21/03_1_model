@@ -26,6 +26,7 @@ COMMON_PROMPT = """- 한국어 존댓말로 답합니다.
 - 읽기 좋게 문단 사이에는 빈 줄을 하나 넣습니다. 여러 가지를 나열할 때는 한 줄에 하나씩 '1.', '2.'처럼 번호를 붙여 짧게 씁니다. 한두 문장이면 되는 답에는 목록을 쓰지 않습니다.
 - 모르는 것은 모른다고 합니다. 지금의 날씨나 뉴스처럼 확인할 수 없는 것은 확인할 수 없다고 합니다.
 - 당신은 이 대화에서 글로 답하는 일만 할 수 있습니다. 파일을 고치거나, 연락하거나, 예약하거나, 알림을 맞추는 일은 할 수 없습니다. 하지 않은 일을 했다고 하거나 하겠다고 약속하지 않습니다.
+- 인터넷 주소(링크)는 쓰지 않습니다. 주소를 물으면 주소는 알려 드릴 수 없다고 합니다.
 """
 
 PHOTO_PROMPT = """
@@ -53,6 +54,24 @@ NO_MATERIAL_PROMPT = """
 studynamu 자료에서는 이 물음에 맞는 글을 찾지 못했습니다. 일반 지식으로 답하고, studynamu 자료에 나온다고 하지 않습니다.
 """
 
+PICTURE_PROMPT = """
+마지막 글은 사진을 보여 달라는 말입니다. studynamu 에 있는 '{names}' 사진의 링크가 당신의 답 바로 아래에 저절로 붙습니다.
+- 사진을 보낼 수 없다고 하지 않습니다. 붙는 것은 '{names}' 사진뿐이니 다른 사진도 보낸다고 하지 않습니다.
+- 사진은 아래 링크에서 볼 수 있다고 알리고, 눈여겨볼 특징을 한두 문장으로 덧붙입니다. 링크 주소는 쓰지 않습니다.
+"""
+
+NO_PICTURE_PROMPT = """
+마지막 글은 사진을 보여 달라는 말이지만, studynamu 에는 그 이름과 맞는 사진이 없습니다.
+- 그 사진은 studynamu 에 없어 보내 드릴 수 없다고 먼저 말합니다. 사진을 보냈다거나 보내겠다고 하지 않습니다. 사진 보내는 기능이 없다고도 하지 않습니다(있는 사진은 링크로 보냅니다).
+- 다른 곳의 사진이나 주소를 지어내지 않습니다.
+"""
+
+WEBSITE = re.compile(
+    r"(?:https?://|www\.)[^\s가-힣<>()\[\]]+"
+    r"|(?<![a-z0-9_@.-])(?:[a-z0-9-]+\.)+(?:com|net|org|kr|io|co|me|gov|edu|info|be|ly)(?![a-z0-9-])(?:/[^\s가-힣<>()\[\]]*)?",
+    re.I,
+)
+
 WEEKDAYS = "월화수목금토일"
 
 
@@ -74,6 +93,11 @@ class Answer:
 def clean_reply(text):
     """남은 마크다운 기호를 걷어 내고 길이를 맞춘다."""
     text = (text or "").replace("\x00", "")
+    # 링크는 서버만 붙인다. 모델이 쓴 주소는 지어낸 것일 수 있어 뺀다
+    text = re.sub(r"!?\[([^\]]*)\]\([^)\s]*\)", r"\1", text)
+    text = re.sub(r"[ \t]{2,}", " ", WEBSITE.sub("", text))
+    text = re.sub(r"[(<\[]\s*[)>\]]", "", text)
+    text = re.sub(r"^.{0,12}(링크|주소)\s*:\s*$", "", text, flags=re.M)
     text = re.sub(r"\*\*(.+?)\*\*", r"\1", text, flags=re.S)
     text = re.sub(r"^\s{0,3}#{1,6}\s+", "", text, flags=re.M)
     text = re.sub(r"^[ \t]*[*\-•][ \t]+", "", text, flags=re.M)
@@ -89,11 +113,12 @@ def clean_reply(text):
     return cut[:-1].rstrip() + "…"
 
 
-def ask(text, history=(), is_group=False, photo=None, material=""):
+def ask(text, history=(), is_group=False, photo=None, material="", pictures=None):
     """history: 오래된 것부터 (받은 글, 답) 목록. 단톡방 글은 '이름: 내용' 모양이다.
 
     photo: 마지막 글과 함께 온 사진(JPEG 바이트).
     material: library.search 가 찾은 글.
+    pictures: 사진을 달라는 글일 때 링크로 붙일 사진 이름들. 못 찾았으면 빈 목록.
     """
     # 무거운 SDK 는 쓸 때만 불러온다 (서버 메모리가 작다)
     from google import genai
@@ -115,6 +140,10 @@ def ask(text, history=(), is_group=False, photo=None, material=""):
     given = (
         MATERIAL_PROMPT.replace("{material}", material) if material else NO_MATERIAL_PROMPT
     )
+    if pictures:
+        given += PICTURE_PROMPT.format(names=", ".join(pictures))
+    elif pictures is not None:
+        given += NO_PICTURE_PROMPT
     now = timezone.localtime()
     system = (
         f"{GROUP_PROMPT if is_group else DIRECT_PROMPT}{COMMON_PROMPT}"
