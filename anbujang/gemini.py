@@ -1,10 +1,14 @@
 """제미나이로 카톡 답을 만든다."""
 
+import logging
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 
 from django.conf import settings
 from django.utils import timezone
+
+logger = logging.getLogger(__name__)
 
 MAX_REPLY_LENGTH = 500
 
@@ -196,6 +200,26 @@ def split_used(text):
     return USED.sub("", text), sorted({int(n) for n in re.findall(r"\d{1,2}", found[-1])})
 
 
+@lru_cache(maxsize=1)
+def client(api_key):
+    """제미나이 연결. 답 하나에 두 번 묻고, 연결을 새로 만들 때마다 0.1초쯤 걸려 이어서 쓴다.
+
+    제한 시간은 물을 때마다 config 의 http_options 로 준다.
+    """
+    from google import genai
+
+    return genai.Client(api_key=api_key)
+
+
+def warm_up():
+    """무거운 SDK 를 첫 물음이 오기 전에 불러 둔다(config/wsgi.py). 실패해도 물을 때 다시 한다."""
+    try:
+        if settings.GEMINI_API_KEY and settings.ANBUJANG_KEY:
+            client(settings.GEMINI_API_KEY)
+    except Exception as e:
+        logger.warning("anbujang: 미리 준비 실패 (%s)", type(e).__name__)
+
+
 def ask(text, history=(), is_group=False, photo=None, material="", pictures=None,
         is_owner=False, name="", timeout=None, memory=""):
     """history: 오래된 것부터 (받은 글, 답) 목록. 단톡방 글은 '이름: 내용' 모양이다.
@@ -258,25 +282,21 @@ def summarize(before, talk, limit):
 
 
 def _generate(system, contents, timeout):
-    from google import genai
     from google.genai import errors, types
 
     if not settings.GEMINI_API_KEY:
         raise GeminiError("gemini_not_configured")
     try:
-        with genai.Client(
-            api_key=settings.GEMINI_API_KEY,
-            http_options=types.HttpOptions(timeout=int(timeout * 1000)),
-        ) as client:
-            response = client.models.generate_content(
-                model=settings.ANBUJANG_MODEL,
-                contents=contents,
-                config=types.GenerateContentConfig(
-                    system_instruction=system,
-                    max_output_tokens=2048,
-                    thinking_config=types.ThinkingConfig(thinking_level="low"),
-                ),
-            )
+        response = client(settings.GEMINI_API_KEY).models.generate_content(
+            model=settings.ANBUJANG_MODEL,
+            contents=contents,
+            config=types.GenerateContentConfig(
+                http_options=types.HttpOptions(timeout=int(timeout * 1000)),
+                system_instruction=system,
+                max_output_tokens=2048,
+                thinking_config=types.ThinkingConfig(thinking_level="low"),
+            ),
+        )
         text, usage = response.text, response.usage_metadata
     except errors.APIError as e:
         raise GeminiError(f"gemini_http_{e.code}") from None

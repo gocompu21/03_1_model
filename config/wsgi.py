@@ -15,6 +15,16 @@ os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 
 application = get_wsgi_application()
 
+# 안부장 카톡: 첫 답이 늦지 않게 제미나이 SDK 를 뒤에서 미리 불러 둔다
+try:
+    import threading
+
+    from anbujang.gemini import warm_up
+
+    threading.Thread(target=warm_up, daemon=True).start()
+except Exception as e:
+    print(f" [WSGI] anbujang warm-up failed: {type(e).__name__}")
+
 # --- Auto-Sync Logic (Added) ---
 try:
     from fileSearchStore import GeminiStoreManager

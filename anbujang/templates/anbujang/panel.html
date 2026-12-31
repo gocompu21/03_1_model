@@ -529,7 +529,7 @@
                     <span>{{ m.received_at|date:"Y-m-d H:i" }}</span>
                     <span>{{ m.room.name }}{% if m.room.deleted_at %} (숨긴 방){% endif %}</span>
                     <span class="badge {% if m.status == 'done' %}on{% elif m.status == 'failed' %}bad{% else %}off{% endif %}">{{ m.get_status_display }}</span>
-                    {% if m.elapsed_ms is not None %}<span>{{ m.seconds }}초 걸림</span>{% endif %}
+                    {% if m.elapsed_ms is not None %}<span>{{ m.seconds }}초 걸림{% if m.stages %} ({{ m.stages }}){% endif %}</span>{% endif %}
                     {% if m.error_code %}<span>오류 코드 {{ m.error_code }}</span>{% endif %}
                 </div>
                 <div class="bubble"><b>{{ m.sender }}</b>{% if m.photo %}{% if m.photo.file %}<a class="photo" href="{% url 'anbujang_panel:photo' m.photo.pk %}" target="_blank"><img src="{% url 'anbujang_panel:photo' m.photo.pk %}" alt="함께 보낸 사진. 누르면 크게 보입니다" loading="lazy"></a>{% else %}<span class="hint">(사진은 보관 기간이 지나 지웠습니다)</span>

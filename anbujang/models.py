@@ -167,6 +167,8 @@ class Message(models.Model):
     sources = models.JSONField("함께 넘긴 자료", default=list, blank=True)
     source_note = models.CharField("답 끝의 근거", max_length=300, blank=True)
     search_ms = models.PositiveIntegerField("자료 찾은 시간(ms)", null=True, blank=True)
+    # {"router": 뜻 판단 ms, "answer": 답 ms, "faults": 메모리가 모자라 디스크에서 되읽은 횟수}. 늦은 까닭을 나중에 알아보려고 남긴다
+    timings = models.JSONField("단계별 시간", default=dict, blank=True)
     error_code = models.CharField("오류 코드", max_length=50, blank=True)
 
     class Meta:
@@ -188,6 +190,17 @@ class Message(models.Model):
     @property
     def seconds(self):
         return round((self.elapsed_ms or 0) / 1000, 1)
+
+    @property
+    def stages(self):
+        """'뜻 판단 0.6초, 자료 0.1초, 답 2.1초, 그 밖 0.2초'"""
+        if not self.timings:
+            return ""
+        spent = {"뜻 판단": self.timings.get("router"), "자료": self.search_ms, "답": self.timings.get("answer")}
+        spent["그 밖"] = max((self.elapsed_ms or 0) - sum(ms or 0 for ms in spent.values()), 0)
+        text = ", ".join(f"{name} {ms / 1000:.1f}초" for name, ms in spent.items() if ms is not None)
+        faults = self.timings.get("faults")
+        return f"{text}, 디스크에서 되읽음 {faults}번" if faults else text
 
     @property
     def reply_text(self):

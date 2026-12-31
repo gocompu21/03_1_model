@@ -27,6 +27,11 @@ from django.views.decorators.csrf import csrf_exempt
 from . import gemini, library, memory, photos, pictures, quiz, router, usage
 from .models import Memory, Message, PhotoLink, QuizState, Room, Setting
 
+try:
+    import resource
+except ImportError:  # 윈도
+    resource = None
+
 logger = logging.getLogger(__name__)
 
 MAX_BODY_BYTES = 1536 * 1024  # 1MB 사진을 base64 로 적은 길이와 글
@@ -357,10 +362,16 @@ class Extra:
     note: str = ""  # 기억해 둘 말
 
 
+def _faults():
+    """이 프로세스가 디스크에서 되읽은 횟수. 윈도에는 없다."""
+    return resource.getrusage(resource.RUSAGE_SELF).ru_majflt if resource else 0
+
+
 def _answer(message, image=None, jpeg=None):
     """답을 만들어 저장한다. 어디서 틀어지든 '실패'로 적어 바로 다시 물을 수 있게 한다."""
     message.model_name = settings.ANBUJANG_MODEL
-    started = time.monotonic()
+    message.timings = {}  # 다시 시도한 글이면 앞의 것은 버린다
+    started, faults = time.monotonic(), _faults()
     try:
         if jpeg:
             message.photo = photos.store(message.room, image["client_id"], jpeg)
@@ -373,12 +384,17 @@ def _answer(message, image=None, jpeg=None):
         message.status = Message.Status.FAILED
         extra = Extra()
     message.elapsed_ms = int((time.monotonic() - started) * 1000)
+    message.timings["faults"] = _faults() - faults
     _save_result(message, extra)
     if message.status == Message.Status.FAILED:
         logger.warning(
             "anbujang: 답 만들기 실패 id=%s code=%s", message.pk, message.error_code
         )
         raise ApiError(502, "ai_failed")
+
+
+def _ms(since):
+    return int((time.monotonic() - since) * 1000)
 
 
 def _quiz_shortcut(room, setting, text):
@@ -410,7 +426,9 @@ def _make_reply(message, jpeg, started):
     ]
     quiz_on = quiz.allowed(room, is_owner)
     state = quiz.active(room) if quiz_on else None
+    asked_at = time.monotonic()
     decision = router.decide(memory.said(message), history, quiz_on, state, has_photo=jpeg is not None)
+    message.timings["router"] = _ms(asked_at)  # 실패해 기다리기만 한 시간도 든다
     calls = decision.calls if decision else {}
 
     for name, args in calls.items():
@@ -459,18 +477,23 @@ def _make_reply(message, jpeg, started):
     if "recall_talk" in calls:
         recalled = memory.recall(message, calls["recall_talk"], skip=[m.pk for m in earlier])
     left = ANSWER_WITHIN - (time.monotonic() - started)
-    answer = gemini.ask(
-        memory.said(message),
-        history,
-        room.is_group,
-        photo=jpeg,
-        material=None if talking else material.text,
-        pictures=found.names if found.asked else None,
-        is_owner=is_owner,
-        name="" if is_owner or room.is_group else room.name,
-        memory=memory.background(room, recalled),
-        timeout=max(10, min(settings.ANBUJANG_TIMEOUT, left)),
-    )
+    background = memory.background(room, recalled)
+    asked_at = time.monotonic()
+    try:
+        answer = gemini.ask(
+            memory.said(message),
+            history,
+            room.is_group,
+            photo=jpeg,
+            material=None if talking else material.text,
+            pictures=found.names if found.asked else None,
+            is_owner=is_owner,
+            name="" if is_owner or room.is_group else room.name,
+            memory=background,
+            timeout=max(10, min(settings.ANBUJANG_TIMEOUT, left)),
+        )
+    finally:
+        message.timings["answer"] = _ms(asked_at)
     message.reply = answer.text
     if any(m.reply.startswith("대표님,") for m in earlier[-3:]):
         # 말해 두어도 앞의 답을 따라 되풀이할 때가 있다
@@ -511,7 +534,7 @@ def _count_tokens(message, decision):
 
 RESULT_FIELDS = (
     "status", "reply", "error_code", "model_name", "elapsed_ms", "replied_at",
-    "input_tokens", "output_tokens", "sources", "source_note", "search_ms",
+    "input_tokens", "output_tokens", "sources", "source_note", "search_ms", "timings",
 )
 
 

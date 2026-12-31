@@ -157,37 +157,34 @@ def decide(text, history=(), quiz_on=False, state=None, has_photo=False):
 
 
 def _call(text, history, quiz_on, state, has_photo):
-    from google import genai
     from google.genai import types
 
     if not settings.GEMINI_API_KEY:
         raise ValueError
     tools = {**COMMON, **(FIND if quiz_on else {}), **(SOLVE if quiz_on and state else {})}
-    with genai.Client(
-        api_key=settings.GEMINI_API_KEY, http_options=types.HttpOptions(timeout=TIMEOUT * 1000)
-    ) as client:
-        response = client.models.generate_content(
-            model=settings.ANBUJANG_ROUTER_MODEL,
-            contents=_contents(text, history, has_photo),
-            config=types.GenerateContentConfig(
-                system_instruction=_system(quiz_on, state),
-                max_output_tokens=1024,
-                temperature=0,
-                thinking_config=types.ThinkingConfig(thinking_level=settings.ANBUJANG_ROUTER_THINKING),
-                automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
-                tools=[types.Tool(function_declarations=[
-                    types.FunctionDeclaration(
-                        name=name,
-                        description=description,
-                        parameters_json_schema={
-                            "type": "object", "properties": properties, "required": required,
-                        },
-                    )
-                    for name, (description, properties, required) in tools.items()
-                ])],
-                tool_config=types.ToolConfig(function_calling_config=types.FunctionCallingConfig(mode="ANY")),
-            ),
-        )
+    response = gemini.client(settings.GEMINI_API_KEY).models.generate_content(
+        model=settings.ANBUJANG_ROUTER_MODEL,
+        contents=_contents(text, history, has_photo),
+        config=types.GenerateContentConfig(
+            http_options=types.HttpOptions(timeout=TIMEOUT * 1000),
+            system_instruction=_system(quiz_on, state),
+            max_output_tokens=1024,
+            temperature=0,
+            thinking_config=types.ThinkingConfig(thinking_level=settings.ANBUJANG_ROUTER_THINKING),
+            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+            tools=[types.Tool(function_declarations=[
+                types.FunctionDeclaration(
+                    name=name,
+                    description=description,
+                    parameters_json_schema={
+                        "type": "object", "properties": properties, "required": required,
+                    },
+                )
+                for name, (description, properties, required) in tools.items()
+            ])],
+            tool_config=types.ToolConfig(function_calling_config=types.FunctionCallingConfig(mode="ANY")),
+        ),
+    )
     calls = {}
     for call in response.function_calls or []:
         if call.name in tools:  # 켜지 않은 일은 하지 않는다

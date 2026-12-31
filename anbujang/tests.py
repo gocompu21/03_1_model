@@ -2066,3 +2066,30 @@ class MemoryTests(TestCase):
         panel.post(f"{url}rooms/{self.room.pk}/summary/delete/")
         self.assertEqual(Memory.objects.count(), 0)
         self.assertEqual(list(Summary.objects.values_list("text", "until")), [("", 7)])
+
+    def test_timings_are_recorded(self):
+        with patch("anbujang.views._faults", side_effect=[5, 45]):
+            self.say("안녕", {"talk": {}})
+        m = Message.objects.get()
+        self.assertEqual((set(m.timings), m.timings["faults"]), ({"router", "answer", "faults"}, 40))
+        m.elapsed_ms, m.search_ms, m.timings = 9000, 100, {"router": 600, "answer": 2000, "faults": 40}
+        self.assertEqual(m.stages, "뜻 판단 0.6초, 자료 0.1초, 답 2.0초, 그 밖 6.3초, 디스크에서 되읽음 40번")
+        self.ask.side_effect = gemini.GeminiError("gemini_timeout")
+        with self.assertLogs("anbujang.views", "WARNING"):
+            self.say("안녕", {"talk": {}}, status=502)
+        self.assertIn("answer", Message.objects.latest("pk").timings)
+        self.assertEqual(Message(elapsed_ms=10).stages, "")  # 전에 받은 글
+
+    @override_settings(GEMINI_API_KEY="fake")
+    def test_client_is_reused_and_warm_up_never_raises(self):
+        gemini.client.cache_clear()
+        self.addCleanup(gemini.client.cache_clear)
+        with patch("google.genai.Client") as made:
+            gemini.warm_up()
+            self.assertIs(gemini.client("fake"), gemini.client("fake"))
+            made.assert_called_once()
+            gemini.client.cache_clear()
+            made.side_effect = OSError("secret")
+            with self.assertLogs("anbujang.gemini", "WARNING") as logs:
+                gemini.warm_up()
+        self.assertNotIn("secret", str(logs.output))
