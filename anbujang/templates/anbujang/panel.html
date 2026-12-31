@@ -1,0 +1,279 @@
+{% load humanize %}<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>안부장 카톡 - 관리자</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: 'Noto Sans KR', 'Malgun Gothic', sans-serif;
+            background-color: #f0f7f4; min-height: 100vh; color: #333;
+            line-height: 1.6; word-break: keep-all; overflow-wrap: anywhere;
+        }
+
+        header {
+            background-color: #2d6a4f; padding: 10px 40px;
+            display: flex; justify-content: space-between; align-items: center;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+        }
+        .logo { color: white; font-size: 1.5rem; font-weight: bold; text-decoration: none; }
+        .nav-links { display: flex; gap: 20px; }
+        .nav-links a { color: white; text-decoration: none; font-weight: 500; }
+        .nav-links a:hover { color: #b7e4c7; }
+
+        .container { max-width: 900px; margin: 30px auto; padding: 0 20px; }
+        .page-header { display: flex; align-items: center; gap: 15px; margin-bottom: 24px; }
+        .page-header h1 { color: #2d6a4f; font-size: 1.8rem; }
+        .back-btn {
+            background: #2d6a4f; color: white; padding: 8px 16px; border-radius: 6px;
+            text-decoration: none; font-size: 0.95rem; white-space: nowrap;
+        }
+        .back-btn:hover { background: #1b4332; }
+
+        .notice {
+            background: #d8f3dc; color: #1b4332; border-radius: 8px;
+            padding: 12px 16px; margin-bottom: 16px; font-weight: 600;
+        }
+        .notice.error { background: #fde8e8; color: #9b2c2c; }
+
+        .card {
+            background: white; border-radius: 12px; padding: 24px 28px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.08); margin-bottom: 20px;
+        }
+        .card h2 { color: #2d6a4f; font-size: 1.2rem; }
+        .card > h2 { margin-bottom: 14px; padding-bottom: 10px; border-bottom: 2px solid #d8f3dc; }
+        .hint { color: #5c6b63; font-size: 0.95rem; }
+
+        /* 하루 상한 */
+        .quota { font-size: 1.35rem; font-weight: 700; color: #1b4332; margin-bottom: 6px; }
+        .quota .empty { color: #c53030; }
+        .limit-form { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+        .limit-form label { font-weight: 600; color: #1b4332; }
+        .limit-form input {
+            width: 100px; min-height: 44px; padding: 8px 12px; font-size: 1.05rem;
+            border: 2px solid #b7d8c4; border-radius: 8px;
+        }
+        button {
+            min-height: 44px; padding: 8px 18px; border-radius: 8px; border: 2px solid #2d6a4f;
+            background: #2d6a4f; color: white; font: inherit; font-weight: 600; cursor: pointer;
+        }
+        button:hover { background: #1b4332; }
+        button.plain { background: white; color: #2d6a4f; }
+        button.plain:hover { background: #f0f7f4; }
+
+        /* 처음 쓰실 때 */
+        details.card summary { cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 12px; list-style: none; }
+        details.card summary::-webkit-details-marker { display: none; }
+        details.card summary::after { content: "펼치기"; color: #2d6a4f; font-weight: 600; white-space: nowrap; }
+        details.card[open] summary::after { content: "접기"; }
+        .guide { margin-top: 14px; border-top: 2px solid #d8f3dc; }
+        .guide h3 { color: #1b4332; font-size: 1.05rem; margin: 18px 0 6px; }
+        .guide ul, .guide ol { padding-left: 24px; }
+        .guide li { margin-bottom: 4px; }
+
+        .room { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 0; }
+        .room + .room { border-top: 1px solid #e6efe9; }
+        .room strong { font-size: 1.05rem; }
+
+        .badge { font-size: 0.85rem; font-weight: 600; padding: 2px 10px; border-radius: 10px; white-space: nowrap; }
+        .badge.on { background: #d8f3dc; color: #1b4332; }
+        .badge.off { background: #e8ecea; color: #55625b; }
+        .badge.bad { background: #fde8e8; color: #9b2c2c; }
+
+        table { width: 100%; border-collapse: collapse; }
+        th, td { text-align: left; vertical-align: top; padding: 10px 12px 10px 0; border-bottom: 1px solid #e6efe9; }
+        th { color: #1b4332; font-weight: 600; }
+        tr:last-child > * { border-bottom: 0; }
+        td.num, th.num { text-align: right; white-space: nowrap; padding-right: 0; padding-left: 12px; font-variant-numeric: tabular-nums; }
+        .rules th { width: 34%; }
+
+        .log { border-top: 1px solid #e6efe9; padding: 16px 0; }
+        .log .meta { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; color: #5c6b63; font-size: 0.9rem; margin-bottom: 8px; }
+        .bubble { padding: 10px 14px; border-radius: 10px; white-space: pre-line; background: #f3f5f4; }
+        .bubble + .bubble { margin-top: 6px; background: #e9f6ed; }
+        .bubble b { display: block; font-size: 0.85rem; color: #2d6a4f; }
+        .links { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+        .links a { color: #2d6a4f; font-weight: 600; display: inline-block; padding: 8px 0; }
+
+        @media (max-width: 600px) {
+            header { padding: 10px 15px; }
+            .logo { font-size: 1.05rem; }
+            .nav-links { gap: 12px; }
+            .nav-links a { font-size: 0.9rem; white-space: nowrap; }
+            .container { margin: 15px auto; padding: 0 12px; }
+            .page-header { margin-bottom: 16px; }
+            .page-header h1 { font-size: 1.35rem; }
+            .card { padding: 18px 16px; }
+            .quota { font-size: 1.2rem; }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <a href="{% url 'main:index' %}" class="logo">🌳 나무의사 합격반</a>
+        <nav class="nav-links">
+            <a href="{% url 'dashboard:index' %}">관리메뉴</a>
+            <a href="{% url 'mypage:index' %}">마이페이지</a>
+        </nav>
+    </header>
+
+    <div class="container">
+        <div class="page-header">
+            <a href="{% url 'dashboard:index' %}" class="back-btn"><i class="fas fa-arrow-left"></i> 돌아가기</a>
+            <h1>안부장 카톡</h1>
+        </div>
+
+        {% for message in messages %}
+        <p class="notice {{ message.tags }}" role="status">{{ message }}</p>
+        {% endfor %}
+
+        <section class="card">
+            <p class="quota">하루 상한 {{ limit }}건 · 오늘 {{ used }}건 사용 · <span{% if not left %} class="empty"{% endif %}>{{ left }}건 남음</span></p>
+            <p class="hint">다 쓰면 제미나이에 묻지 않고 "{{ limit_reply }}"라고 답합니다. 한국 시각 밤 12시에 다시 0건부터 셉니다. 실패한 것도 한 건으로 셉니다.</p>
+            <form class="limit-form" method="post" action="{% url 'anbujang_panel:save_limit' %}">
+                {% csrf_token %}
+                <label for="daily_limit">하루 상한 바꾸기</label>
+                <input type="number" id="daily_limit" name="daily_limit" value="{{ limit }}" min="1" max="1000" inputmode="numeric" required>
+                <span>건</span>
+                <button type="submit">바꾸기</button>
+                <span class="hint">1에서 1000까지. 바로 적용됩니다.</span>
+            </form>
+        </section>
+
+        <details class="card" id="guide" open>
+            <summary><h2>처음 쓰실 때</h2></summary>
+            <div class="guide">
+                <h3>1. 부르는 법</h3>
+                <p>대표님 카톡에서 안부장 폰의 1:1 방으로 글을 보내실 때 <strong>'안부장'</strong>이라는 말을 넣어 주세요. 글 어디에 넣어도 됩니다. 이 말이 없으면 답하지 않습니다.</p>
+                <ul>
+                    <li>안부장, 소나무 옮겨 심기 좋은 때가 언제야?</li>
+                    <li>응애하고 진딧물 차이 좀 알려줘 안부장</li>
+                </ul>
+
+                <h3>2. 잠깐 멈추는 법</h3>
+                <ul>
+                    <li><strong>조용히 멈추기:</strong> 안부장 폰의 '안부장 알림답장' 앱에서 자동 답장 스위치를 끕니다. 글이 서버로 오지 않고 답도 가지 않습니다.</li>
+                    <li><strong>이 화면에서 멈추기:</strong> 아래 '방별 답장'에서 끕니다. 글을 저장하지 않고 제미나이에도 묻지 않습니다. 다만 앱이 켜져 있으면 "지금은 답을 가져오지 못했습니다"라는 안내가 카톡으로 갑니다.</li>
+                </ul>
+
+                <h3>3. 답이 안 올 때 차례로 볼 것</h3>
+                <ol>
+                    <li>글에 '안부장'이 들어 있는지</li>
+                    <li>안부장 폰이 켜져 있고 인터넷이 되는지</li>
+                    <li>안부장 폰에 그 채팅방이 열려 있지 않은지 (열려 있으면 알림이 오지 않습니다)</li>
+                    <li>안부장 폰에서 카톡 알림과 그 방 알림이 켜져 있는지</li>
+                    <li>앱의 알림 접근 권한이 '허용됨'이고 자동 답장이 켜져 있는지</li>
+                    <li>이 화면에서 그 방의 답장이 켜져 있고, 오늘 남은 건수가 있는지</li>
+                </ol>
+
+                <h3>4. 저장되는 것과 구글로 가는 것</h3>
+                <ul>
+                    <li><strong>이 서버에 저장:</strong> 방 이름, 보낸 사람, '안부장'을 부른 글과 그 답, 시각, 사용량. 저절로 지워지지 않습니다.</li>
+                    <li><strong>구글 제미나이로 보냄:</strong> 그 글과, 같은 방에서 바로 앞에 주고받은 글과 답 {{ history_turns }}번까지. 방 이름과 보낸 사람 이름은 따로 보내지 않습니다.</li>
+                    <li>'안부장'을 부르지 않은 글은 서버로 오지 않습니다.</li>
+                    <li>비밀번호나 계좌번호 같은 것은 적지 말아 주세요.</li>
+                </ul>
+
+                <h3>5. 답이 틀릴 수도 있습니다</h3>
+                <p>답은 제미나이가 만듭니다. 약제 사용량이나 날짜, 숫자처럼 중요한 것은 꼭 한 번 더 확인해 주세요.</p>
+            </div>
+        </details>
+        <script>
+            // 접어 두면 다음에 올 때도 접혀 있게 한다
+            (function () {
+                const guide = document.getElementById('guide');
+                try { if (localStorage.getItem('anbujangGuide') === 'closed') guide.open = false; } catch (e) {}
+                guide.addEventListener('toggle', function () {
+                    try { localStorage.setItem('anbujangGuide', guide.open ? 'open' : 'closed'); } catch (e) {}
+                });
+            })();
+        </script>
+
+        <section class="card">
+            <h2>방별 답장</h2>
+            <p class="hint">켜면 그 방의 글에 답합니다. 끄면 저장도 답도 하지 않고, 폰 앱이 "지금은 답을 가져오지 못했습니다"라고 알립니다.</p>
+            {% for room in rooms %}
+            <form class="room" method="post" action="{% url 'anbujang_panel:switch_room' room.pk %}">
+                {% csrf_token %}
+                <span>
+                    <strong>{{ room.name }}</strong>
+                    {% if room.reply_allowed %}<span class="badge on">켜짐</span>{% else %}<span class="badge off">꺼짐</span>{% endif %}
+                </span>
+                {% if room.reply_allowed %}
+                <button class="plain" name="on" value="0" aria-label="{{ room.name }} 방 답장 끄기">끄기</button>
+                {% else %}
+                <button name="on" value="1" aria-label="{{ room.name }} 방 답장 켜기">켜기</button>
+                {% endif %}
+            </form>
+            {% empty %}
+            <p>아직 방이 없습니다.</p>
+            {% endfor %}
+        </section>
+
+        <section class="card">
+            <h2>사용량</h2>
+            <table>
+                <thead>
+                    <tr><th></th>{% for name, s in periods %}<th class="num">{{ name }}</th>{% endfor %}</tr>
+                </thead>
+                <tbody>
+                    <tr><td><strong>답한 것</strong><br><span class="hint">제미나이 답을 만들어 폰에 돌려준 건수</span></td>{% for name, s in periods %}<td class="num">{{ s.done|intcomma }}건</td>{% endfor %}</tr>
+                    <tr><td><strong>실패</strong><br><span class="hint">제미나이가 답을 주지 못한 건수</span></td>{% for name, s in periods %}<td class="num">{{ s.failed|intcomma }}건</td>{% endfor %}</tr>
+                    <tr><td><strong>상한 안내</strong><br><span class="hint">하루 상한을 넘어 "내일 다시"라고 답한 건수</span></td>{% for name, s in periods %}<td class="num">{{ s.limited|intcomma }}건</td>{% endfor %}</tr>
+                    <tr><td><strong>보낸 토큰</strong><br><span class="hint">토큰은 글자 양을 재는 단위로, 요금의 기준입니다. 질문과 앞 대화의 양</span></td>{% for name, s in periods %}<td class="num">{{ s.input_tokens|intcomma }}</td>{% endfor %}</tr>
+                    <tr><td><strong>받은 토큰</strong><br><span class="hint">답과, 답을 생각하는 데 쓴 양</span></td>{% for name, s in periods %}<td class="num">{{ s.output_tokens|intcomma }}</td>{% endfor %}</tr>
+                </tbody>
+            </table>
+        </section>
+
+        <section class="card">
+            <h2>지금 규칙</h2>
+            <table class="rules">
+                <tbody>
+                    <tr><th scope="row">답하는 방</th><td>{% for room in rooms %}{% if room.reply_allowed %}{{ room.name }} (1:1) {% endif %}{% endfor %}<br><span class="hint">단체방에는 답하지 않습니다. 폰 앱도 정해 둔 1:1 방 하나만 봅니다.</span></td></tr>
+                    <tr><th scope="row">부르는 말</th><td>안부장<br><span class="hint">글에 이 말이 있어야 답합니다. (폰 앱)</span></td></tr>
+                    <tr><th scope="row">하루 상한</th><td>{{ limit }}건<br><span class="hint">한국 시각 밤 12시 기준. 맨 위에서 바꿀 수 있습니다.</span></td></tr>
+                    <tr><th scope="row">1분 제한</th><td>서버 {{ server_rate }}건, 폰 앱 5건<br><span class="hint">폰 앱이 먼저 걸립니다. 넘은 글과 3초 안에 또 부른 글에는 답하지 않습니다.</span></td></tr>
+                    <tr><th scope="row">앞 대화 참고</th><td>최근 {{ history_turns }}번<br><span class="hint">같은 방에서 묻고 답한 것을 함께 보고 답합니다.</span></td></tr>
+                    <tr><th scope="row">늦어질 때</th><td>6초 뒤 "확인 중입니다"<br><span class="hint">답이 6초 안에 안 오면 폰 앱이 먼저 알리고, 답은 이어서 보냅니다.</span></td></tr>
+                    <tr><th scope="row">기다리는 시간</th><td>제미나이 {{ timeout }}초<br><span class="hint">넘으면 실패로 적고, 카톡에는 답을 가져오지 못했다고 알립니다.</span></td></tr>
+                    <tr><th scope="row">글 길이</th><td>질문 {{ max_text|intcomma }}자, 답 {{ max_reply }}자까지</td></tr>
+                    <tr><th scope="row">답을 만드는 AI</th><td>{{ model }}<br><span class="hint">구글 제미나이의 빠른 모델입니다.</span></td></tr>
+                </tbody>
+            </table>
+        </section>
+
+        <section class="card" id="log">
+            <h2>대화 기록</h2>
+            <div class="links">
+                <span class="hint">{% if failed_only %}실패한 것만{% else %}모두{% endif %} {{ page.paginator.count|intcomma }}건, 새것부터</span>
+                {% if failed_only %}<a href="?#log">모두 보기</a>{% else %}<a href="?failed=1#log">실패만 보기</a>{% endif %}
+            </div>
+            {% for m in page %}
+            <article class="log">
+                <div class="meta">
+                    <span>{{ m.received_at|date:"Y-m-d H:i" }}</span>
+                    <span>{{ m.room.name }}</span>
+                    <span class="badge {% if m.status == 'done' %}on{% elif m.status == 'failed' %}bad{% else %}off{% endif %}">{{ m.get_status_display }}</span>
+                    {% if m.elapsed_ms is not None %}<span>{{ m.seconds }}초 걸림</span>{% endif %}
+                    {% if m.error_code %}<span>오류 코드 {{ m.error_code }}</span>{% endif %}
+                </div>
+                <div class="bubble"><b>{{ m.sender }}</b>{{ m.text }}</div>
+                {% if m.reply %}<div class="bubble"><b>안부장</b>{{ m.reply }}</div>{% endif %}
+            </article>
+            {% empty %}
+            <p class="log">{% if failed_only %}실패한 것이 없습니다.{% else %}아직 대화가 없습니다. 카톡에서 '안부장'을 불러 보세요.{% endif %}</p>
+            {% endfor %}
+            {% if page.has_other_pages %}
+            <nav class="links" aria-label="대화 기록 쪽 넘기기">
+                {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}{% if failed_only %}&amp;failed=1{% endif %}#log">◀ 새 기록</a>{% else %}<span></span>{% endif %}
+                <span>{{ page.number }} / {{ page.paginator.num_pages }}</span>
+                {% if page.has_next %}<a href="?page={{ page.next_page_number }}{% if failed_only %}&amp;failed=1{% endif %}#log">지난 기록 ▶</a>{% else %}<span></span>{% endif %}
+            </nav>
+            {% endif %}
+        </section>
+    </div>
+</body>
+</html>

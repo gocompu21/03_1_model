@@ -7,8 +7,8 @@ from django.db import connection
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
-from . import gemini
-from .models import Message, Room
+from . import gemini, usage
+from .models import Message, Room, Setting
 
 URL = "/api/anbujang/messages/"
 KEY = "unit-test-key"
@@ -144,6 +144,35 @@ class MessagesApiTests(TestCase):
         self.add(2, "pending")
         self.assertError(self.post(), 429, "busy")
 
+    def test_daily_limit(self):
+        Setting.objects.create(pk=1, daily_limit=2)
+        yesterday = usage.today_start() - timedelta(seconds=1)
+        self.add(0, started_at=yesterday)
+        self.add(1, "failed", started_at=usage.today_start())
+        self.assertEqual(self.post(client_id="a").json()["reply"], "네, 대표님.")
+        self.ask.reset_mock()
+        r = self.post(client_id="b")
+        m = Message.objects.get(client_id="b")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json(), {
+            "ok": True, "message_id": m.pk,
+            "reply": "오늘 답할 수 있는 양을 다 썼습니다. 내일 다시 불러 주세요.",
+        })
+        self.assertEqual(m.status, "limited")
+        self.assertEqual(self.post(client_id="b").json(), r.json())
+        self.ask.assert_not_called()
+        self.assertEqual(usage.used_today().count(), 2)  # 안내는 세지 않는다
+        # 상한을 올리면 바로 답하고, 안내는 앞 대화로 넘기지 않는다
+        Setting.objects.update(daily_limit=3)
+        self.assertEqual(self.post(client_id="c").json()["reply"], "네, 대표님.")
+        self.assertNotIn(m.reply, str(self.ask.call_args))
+
+    def test_day_starts_at_korean_midnight(self):
+        from datetime import datetime, timezone as tz
+        with patch("django.utils.timezone.now", return_value=datetime(2026, 12, 31, 15, 30, tzinfo=tz.utc)):
+            self.assertEqual(usage.today_start(), datetime(2026, 12, 31, 15, tzinfo=tz.utc))
+            self.assertEqual(usage.month_start(), datetime(2026, 12, 31, 15, tzinfo=tz.utc))
+
     def test_bad_requests(self):
         for raw in ("{", "[]", b"\xff\xfe", ""):
             with self.subTest(raw=raw):
@@ -189,6 +218,96 @@ class MessagesApiTests(TestCase):
         self.assertEqual(c.get(f"/admin/anbujang/message/{m.pk}/change/").status_code, 200)
         self.assertEqual(c.get("/admin/anbujang/message/add/").status_code, 403)
         self.assertEqual(c.post(f"/admin/anbujang/message/{m.pk}/delete/").status_code, 403)
+
+
+PANEL = "/dashboard/anbujang/"
+
+
+class PanelTests(TestCase):
+    def setUp(self):
+        self.room = Room.objects.create(name=FRIEND, reply_allowed=True)
+        User = get_user_model()
+        self.staff = User.objects.create_user("staff", password="x", is_staff=True)
+        self.plain = User.objects.create_user("plain", password="x")
+        self.client.force_login(self.staff)
+
+    def add(self, n, status="done", **kw):
+        now = timezone.now()
+        return Message.objects.create(**{
+            "room": self.room, "client_id": f"m{n}", "sender": FRIEND, "text": f"질문{n}",
+            "sent_at": now, "started_at": now, "status": status, **kw,
+        })
+
+    def test_only_staff(self):
+        self.add(1, text="비밀 글")
+        urls = [PANEL, f"{PANEL}limit/", f"{PANEL}rooms/{self.room.pk}/"]
+        plain = Client()
+        plain.force_login(self.plain)
+        for who, c in (("비로그인", Client()), ("일반 회원", plain)):
+            for url in urls:
+                for call in (c.get, c.post):
+                    with self.subTest(who=who, url=url, method=call.__name__):
+                        r = call(url, {"daily_limit": 7, "on": "0"})
+                        self.assertEqual(r.status_code, 302)
+                        self.assertIn("login", r.url)
+                        self.assertNotIn("비밀 글", r.content.decode())
+        self.room.refresh_from_db()
+        self.assertTrue(self.room.reply_allowed)
+        self.assertEqual(Setting.load().daily_limit, 100)
+
+    def test_changes_need_post_and_csrf(self):
+        self.assertEqual(self.client.get(f"{PANEL}limit/").status_code, 405)
+        self.assertEqual(self.client.get(f"{PANEL}rooms/{self.room.pk}/").status_code, 405)
+        c = Client(enforce_csrf_checks=True)
+        c.force_login(self.staff)
+        # 이 사이트는 CSRF 실패를 403 이 아니라 되돌리기로 처리한다(config/csrf_views.py)
+        c.post(f"{PANEL}limit/", {"daily_limit": 7})
+        c.post(f"{PANEL}rooms/{self.room.pk}/", {"on": "0"})
+        self.room.refresh_from_db()
+        self.assertTrue(self.room.reply_allowed)
+        self.assertEqual(Setting.load().daily_limit, 100)
+
+    def test_limit(self):
+        for value, saved in (("1", 1), ("1000", 1000), ("0", 1000), ("1001", 1000),
+                             ("-5", 1000), ("abc", 1000), ("", 1000), ("250", 250)):
+            with self.subTest(value):
+                r = self.client.post(f"{PANEL}limit/", {"daily_limit": value}, follow=True)
+                self.assertEqual(Setting.load().daily_limit, saved)
+                self.assertContains(r, f"하루 상한 {saved}건")
+                self.assertContains(r, "바꿨습니다" if value == str(saved) else "바꾸지 않았습니다")
+
+    def test_room_switch(self):
+        url = f"{PANEL}rooms/{self.room.pk}/"
+        for on, expected in (("0", False), ("x", False), ("1", True), ("1", True)):
+            self.client.post(url, {"on": on})
+            self.room.refresh_from_db()
+            self.assertEqual(self.room.reply_allowed, expected)
+        self.assertEqual(self.client.post(f"{PANEL}rooms/999/", {"on": "1"}).status_code, 404)
+
+    def test_page(self):
+        r = self.client.get(PANEL)
+        self.assertContains(r, "아직 대화가 없습니다")
+        self.assertContains(r, "하루 상한 100건 · 오늘 0건 사용")
+        self.assertIn("no-store", r["Cache-Control"])
+        self.add(1, text="<script>x</script>", reply="답이에요", input_tokens=1200, output_tokens=34, elapsed_ms=3454)
+        self.add(2, "failed", error_code="gemini_timeout")
+        self.add(3, "limited", reply="안내")
+        self.add(4, started_at=usage.month_start() - timedelta(days=1), input_tokens=9)
+        r = self.client.get(PANEL)
+        self.assertContains(r, "오늘 2건 사용")
+        self.assertContains(r, "98건 남음")
+        self.assertContains(r, "1,200")
+        self.assertContains(r, "3.5초")
+        self.assertNotContains(r, "<script>x")
+        r = self.client.get(PANEL + "?failed=1")
+        self.assertEqual([m.client_id for m in r.context["page"]], ["m2"])
+        for i in range(10, 35):
+            self.add(i)
+        self.assertEqual(len(self.client.get(PANEL + "?page=2").context["page"]), 9)
+        self.assertEqual(self.client.get(PANEL + "?page=zzz").status_code, 200)
+
+    def test_menu_link(self):
+        self.assertContains(self.client.get("/dashboard/"), f'href="{PANEL}"', count=2)
 
 
 @override_settings(GEMINI_API_KEY="fake", ANBUJANG_MODEL="fake-model", ANBUJANG_TIMEOUT=20)

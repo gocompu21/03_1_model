@@ -16,8 +16,8 @@ from django.utils import timezone
 from django.utils.crypto import constant_time_compare
 from django.views.decorators.csrf import csrf_exempt
 
-from . import gemini
-from .models import Message, Room
+from . import gemini, usage
+from .models import Message, Room, Setting
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +30,7 @@ MAX_RUNNING = 2  # 워커 3개 중 하나는 늘 사이트 몫으로 남긴다
 STALE_AFTER = timedelta(seconds=60)  # 이보다 오래된 '만드는 중'은 끊긴 것으로 본다
 MAX_ATTEMPTS = 3  # 실패한 글 하나를 다시 물어보는 횟수
 HISTORY_TURNS = 6
+LIMIT_REPLY = "오늘 답할 수 있는 양을 다 썼습니다. 내일 다시 불러 주세요."
 
 
 class ApiError(Exception):
@@ -143,14 +144,16 @@ def _receive(room, data):
     짧은 트랜잭션으로 끝낸다. 제미나이는 이 밖에서 부른다.
     """
     with transaction.atomic():
-        # 방을 잠가 같은 글이 겹쳐 들어와도 한 번만 처리한다
-        Room.objects.select_for_update().get(pk=room.pk)
+        # 설정 줄을 잠가 한 번에 하나씩만 센다. 같은 글이 겹쳐 들어와도,
+        # 여러 방에서 한꺼번에 와도 한 번만 처리하고 상한을 넘지 않는다
+        Setting.load()
+        setting = Setting.objects.select_for_update().get(pk=1)
         now = timezone.now()
         message = Message.objects.filter(client_id=data["client_id"]).first()
         if message is not None:
             if message.room_id != room.pk:
                 raise ApiError(400, "invalid_client_id")
-            if message.status == Message.Status.DONE:
+            if message.status in (Message.Status.DONE, Message.Status.LIMITED):
                 return message, False
             if (
                 message.status == Message.Status.PENDING
@@ -163,6 +166,10 @@ def _receive(room, data):
         recent = Message.objects.filter(room=room, started_at__gt=now - RATE_WINDOW)
         if recent.count() >= RATE_LIMIT:
             raise ApiError(429, "rate_limited")
+        if usage.used_today().exclude(
+            client_id=data["client_id"]
+        ).count() >= setting.daily_limit:
+            return _save_limited(room, data, message, now), False
         running = Message.objects.filter(
             status=Message.Status.PENDING, started_at__gt=now - STALE_AFTER
         )
@@ -187,6 +194,23 @@ def _receive(room, data):
                 update_fields=["status", "started_at", "attempts", "error_code"]
             )
         return message, True
+
+
+def _save_limited(room, data, message, now):
+    """하루 상한을 넘은 글. 제미나이를 부르지 않고 안내를 답으로 남긴다."""
+    if message is None:
+        message = Message(
+            room=room,
+            client_id=data["client_id"],
+            sender=data["sender"],
+            text=data["text"],
+            sent_at=data["sent_at"],
+        )
+    message.started_at = message.replied_at = now
+    message.status = Message.Status.LIMITED
+    message.reply = LIMIT_REPLY
+    message.save()
+    return message
 
 
 def _history(message):

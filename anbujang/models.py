@@ -1,5 +1,24 @@
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import Q
+
+
+class Setting(models.Model):
+    """관리 화면에서 바꾸는 설정. 줄은 하나뿐이다(pk=1)."""
+
+    daily_limit = models.PositiveIntegerField(
+        "하루 상한",
+        default=100,
+        validators=[MinValueValidator(1), MaxValueValidator(1000)],
+    )
+
+    class Meta:
+        verbose_name = "설정"
+        verbose_name_plural = "설정"
+
+    @classmethod
+    def load(cls):
+        return cls.objects.get_or_create(pk=1)[0]
 
 
 class Room(models.Model):
@@ -31,6 +50,7 @@ class Message(models.Model):
         PENDING = "pending", "답 만드는 중"
         DONE = "done", "답함"
         FAILED = "failed", "실패"
+        LIMITED = "limited", "하루 상한 안내"
 
     room = models.ForeignKey(
         Room, on_delete=models.PROTECT, related_name="messages", verbose_name="방"
@@ -68,3 +88,7 @@ class Message(models.Model):
 
     def __str__(self):
         return f"{self.sender}: {self.text[:30]}"
+
+    @property
+    def seconds(self):
+        return round((self.elapsed_ms or 0) / 1000, 1)
