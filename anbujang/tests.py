@@ -28,8 +28,19 @@ _decide = router.decide
 
 
 def setUpModule():
-    """뜻 판단은 진짜 제미나이를 부르지 않게 막는다. 실패한 것으로 치고 낱말 방식으로 답한다."""
-    patcher = patch("anbujang.router.decide", return_value=None)
+    """뜻 판단은 진짜 제미나이를 부르지 않게 막는다. 실패한 것으로 치고 낱말 방식으로 답한다.
+
+    단톡방은 실패하면 답하지 않으므로, 부른 말로 보고 앞 낱말 방식과 같은 일을 고른 것으로 친다.
+    """
+    def fake(text, history=(), quiz_on=False, state=None, has_photo=False, is_group=False):
+        if not is_group:
+            return None
+        names = [{"names": [n]} for n in ("솔나방", "송충이") if n in text or (history and n in history[-1][0])]
+        if "사진" in text and "보여" in text:
+            return router.Decision({"show_picture": {"topics": names}})
+        return router.Decision({"look_up": {"topics": names}} if names else {"talk": {}})
+
+    patcher = patch("anbujang.router.decide", side_effect=fake)
     patcher.start()
     addModuleCleanup(patcher.stop)
 
@@ -1207,13 +1218,13 @@ class QualityReviewTests(PictureLinkTests):
 
     def test_late_group_reply_does_not_overwrite(self):
         Room.objects.create(name="모임", is_group=True, reply_allowed=True)
-        real = pictures.find
+        real = pictures.pick
 
-        def find(*args, **kwargs):
+        def pick(*args, **kwargs):
             Message.objects.update(attempts=2, status="done", reply="먼저 끝난 답")
             return real(*args, **kwargs)
 
-        with patch("anbujang.pictures.find", side_effect=find):
+        with patch("anbujang.pictures.pick", side_effect=pick):
             r = self.post("안부장 솔나방 사진 보여줘", room="모임", is_group=True)
         self.assertEqual(r.status_code, 409)
         self.assertEqual(Message.objects.get().reply, "먼저 끝난 답")
@@ -1790,6 +1801,13 @@ class RouterTests(TestCase):
         self.names = {f.name for f in self.config.tools[0].function_declarations}
         return result
 
+    def test_stay_out_is_only_for_groups(self):
+        self.assertIsNone(self.decide([("stay_out", {})], "안녕"))
+        self.assertNotIn("stay_out", self.names)
+        self.assertNotIn("단톡방", self.config.system_instruction)
+        self.assertEqual(self.decide([("stay_out", None)], "박철수: 안부장이 그러던데", is_group=True).calls, {"stay_out": {}})
+        self.assertIn("여러 사람이 있는 단톡방", self.config.system_instruction)
+
     def test_only_allowed_functions(self):
         d = self.decide([("find_questions", {}), ("talk", {})], "안녕")
         self.assertEqual((d.calls, d.input_tokens, d.output_tokens), ({"talk": {}}, 5, 2))
@@ -1834,3 +1852,86 @@ class ClockTests(TestCase):
 
         for hour, minute, expected in ((0, 5, "오전 12시 5분"), (1, 27, "오전 1시 27분"), (12, 0, "오후 12시 0분"), (23, 59, "오후 11시 59분")):
             self.assertEqual(gemini._clock(datetime(2027, 1, 1, hour, minute)), expected)
+
+
+@override_settings(ANBUJANG_KEY=KEY, ANBUJANG_MODEL="fake-model", ANBUJANG_ROUTER_MODEL="fake-lite")
+class GroupCallTests(TestCase):
+    """단톡방: 안부장에게 한 말에만 답한다"""
+
+    def setUp(self):
+        self.room = Room.objects.create(name="모임방", is_group=True, reply_allowed=True)
+        for name, target, value in (
+            ("decide", "anbujang.router.decide", router.Decision({"stay_out": {}}, 1, 7, 3)),
+            ("ask", "anbujang.gemini.ask", gemini.Answer("네.", 10, 5)),
+        ):
+            patcher = patch(target, return_value=value)
+            setattr(self, name, patcher.start())
+            self.addCleanup(patcher.stop)
+
+    def post(self, text="안부장이 그러던데요", client_id="g1", **kw):
+        body = {"client_id": client_id, "room": "모임방", "sender": "박철수", "text": text,
+                "sent_at": 1798727000123, "is_group": True, **kw}
+        return self.client.post(URL, json.dumps(body), content_type="application/json", headers={"X-Anbujang-Key": KEY})
+
+    def test_not_called(self):
+        first = self.post()
+        m = Message.objects.get()
+        self.assertEqual((first.status_code, first.json()),
+                         (200, {"ok": True, "reply": "", "skip": True, "message_id": m.pk}))
+        self.assertEqual(self.post().json(), first.json())  # 다시 물어도 같고, 다시 판단하지 않는다
+        self.decide.assert_called_once()
+        self.assertTrue(self.decide.call_args.kwargs["is_group"])
+        self.ask.assert_not_called()
+        self.assertEqual((m.status, m.reply, m.model_name, m.input_tokens, m.error_code), ("skipped", "", "fake-lite", 7, ""))
+        self.assertEqual(usage.summary(usage.today_start())["skipped"], 1)
+        self.assertEqual(usage.used_today().count(), 1)
+        self.decide.return_value = router.Decision({"talk": {}})
+        called = self.post("안부장 고마워", "g2")
+        self.assertEqual(called.json(), {"ok": True, "reply": "네.", "message_id": m.pk + 1})
+        self.assertEqual(self.ask.call_args.args[1], [])  # 답하지 않은 글은 앞 대화로 넘기지 않는다
+
+    def test_stay_out_wins(self):
+        self.decide.return_value = router.Decision({"look_up": {"topics": []}, "stay_out": {}})
+        self.assertTrue(self.post().json()["skip"])
+
+    def test_judgement_failure_is_silent(self):
+        self.decide.return_value = None
+        r = self.post("안부장 솔나방이 뭐야")
+        self.assertEqual((r.status_code, r.json()["skip"], r.json()["reply"]), (200, True, ""))
+        self.assertEqual(Message.objects.get().status_text, "부른 것인지 판단하지 못해 답 안 함")
+        self.ask.assert_not_called()
+
+    def test_failure_after_judgement_is_still_an_error(self):
+        self.decide.return_value = router.Decision({"talk": {}})
+        self.ask.side_effect = gemini.GeminiError("gemini_timeout")
+        with self.assertLogs("anbujang.views", "WARNING"):
+            self.assertEqual(self.post().status_code, 502)
+
+    def test_limit_is_silent_in_group_only(self):
+        Setting.objects.create(pk=1, daily_limit=1)
+        self.post()
+        r = self.post(client_id="g2")
+        self.assertEqual((r.json()["reply"], r.json()["skip"]), ("", True))
+        self.assertEqual(self.post(client_id="g2").json(), r.json())
+        self.decide.assert_called_once()
+        Room.objects.create(name=FRIEND, reply_allowed=True)
+        r = self.post(client_id="g3", room=FRIEND, sender=FRIEND, is_group=False).json()
+        self.assertIn("내일", r["reply"])
+        self.assertNotIn("skip", r)
+
+    def test_direct_never_skips(self):
+        Room.objects.create(name=FRIEND, reply_allowed=True)
+        self.decide.return_value = None
+        r = self.post(room=FRIEND, sender=FRIEND, is_group=False).json()
+        self.assertEqual((r["reply"], "skip" in r), ("네.", False))
+        self.assertFalse(self.decide.call_args.kwargs["is_group"])
+
+    @override_settings(ANBUJANG_QUIZ_ROOMS="all")
+    def test_short_words_are_judged_too(self):
+        QuizState.objects.create(room=self.room, question_ids=[1])
+        self.assertTrue(self.post("다음").json()["skip"])
+
+    def test_panel(self):
+        self.post()
+        self.client.force_login(get_user_model().objects.create_user("boss", password="x", is_staff=True))
+        self.assertContains(self.client.get("/dashboard/anbujang/"), "부른 것이 아니라 답 안 함")

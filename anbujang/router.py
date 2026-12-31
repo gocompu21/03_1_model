@@ -50,6 +50,14 @@ ACTIVE = """지금 문제를 풀고 있습니다. 주제 '{label}', {total}개 �
 NOT_ACTIVE = """지금 풀고 있는 문제는 없습니다. "3번", "다음"처럼 문제를 풀 때 쓰는 말만 오면 talk 입니다.
 """
 
+GROUP_RULES = """
+이곳은 여러 사람이 있는 단톡방입니다. '안부장'은 당신의 이름이고, 글은 '보낸 사람: 내용' 모양으로 옵니다. 무엇보다 먼저 마지막 글이 안부장에게 하는 말인지 봅니다.
+- 안부장에게 묻거나, 시키거나, 말을 거는 글이면 위에서 맞는 함수를 고릅니다. 인사와 고마움, "안부장은 어떻게 생각해?"도 그렇습니다.
+- 안부장을 두고 사람들끼리 하는 말이면 stay_out 만 부릅니다. 안부장이 무엇을 했다거나 어떻다고 전하는 말, 소개와 공지, 다른 사람에게 안부장에 대해 묻거나 안부장을 써 보라고 권하는 말입니다. 예: "안부장에게 설명합니다", "안부장이 그러던데", "안부장 추가했어요".
+- 물음표가 있거나 나무 이야기가 들어 있어도, 듣는 이가 안부장이 아니면 stay_out 입니다.
+- 어느 쪽인지 애매하면 stay_out 입니다.
+"""
+
 NAMES = {
     "type": "array",
     "description": "찾을 것마다 한 묶음. 두 가지면 두 묶음",
@@ -70,6 +78,9 @@ COMMON = {
     "look_up": ("나무·병·해충·토양·농약에 대한 물음에 답하려고 자료를 찾는다", {"topics": NAMES}, ["topics"]),
     "show_picture": ("해충·병·나무의 사진을 보여 준다", {"topics": NAMES}, ["topics"]),
     "talk": ("그 밖의 보통 대화", {}, []),
+}
+GROUP = {
+    "stay_out": ("안부장에게 한 말이 아니거나 애매해 끼어들지 않는다", {}, []),
 }
 FIND = {
     "find_questions": (
@@ -115,14 +126,14 @@ class Decision:
     output_tokens: int = 0
 
 
-def decide(text, history=(), quiz_on=False, state=None, has_photo=False):
-    """할 일과 값. 실패하면 None (부른 쪽이 낱말 방식으로 대신한다).
+def decide(text, history=(), quiz_on=False, state=None, has_photo=False, is_group=False):
+    """할 일과 값. 실패하면 None (1:1 은 부른 쪽이 낱말 방식으로 대신하고, 단톡방은 답하지 않는다).
 
     history: 오래된 것부터 (받은 글, 답) 목록. state: 풀던 문제.
     """
     started = time.monotonic()
     try:
-        result = _call(text, history, quiz_on, state, has_photo)
+        result = _call(text, history, quiz_on, state, has_photo, is_group)
     except Exception as e:
         # 원문에는 글 내용이 섞일 수 있어 종류만 남긴다
         logger.warning("anbujang: 뜻 판단 실패 (%s %s)", type(e).__name__, getattr(e, "code", ""))
@@ -131,13 +142,13 @@ def decide(text, history=(), quiz_on=False, state=None, has_photo=False):
     return result
 
 
-def _call(text, history, quiz_on, state, has_photo):
+def _call(text, history, quiz_on, state, has_photo, is_group):
     from google import genai
     from google.genai import types
 
     if not settings.GEMINI_API_KEY:
         raise ValueError
-    tools = {**COMMON, **(FIND if quiz_on else {}), **(SOLVE if quiz_on and state else {})}
+    tools = {**COMMON, **(GROUP if is_group else {}), **(FIND if quiz_on else {}), **(SOLVE if quiz_on and state else {})}
     with genai.Client(
         api_key=settings.GEMINI_API_KEY, http_options=types.HttpOptions(timeout=TIMEOUT * 1000)
     ) as client:
@@ -145,7 +156,7 @@ def _call(text, history, quiz_on, state, has_photo):
             model=settings.ANBUJANG_ROUTER_MODEL,
             contents=_contents(text, history, has_photo),
             config=types.GenerateContentConfig(
-                system_instruction=_system(quiz_on, state),
+                system_instruction=_system(quiz_on, state) + (GROUP_RULES if is_group else ""),
                 max_output_tokens=1024,
                 temperature=0,
                 thinking_config=types.ThinkingConfig(thinking_level=settings.ANBUJANG_ROUTER_THINKING),

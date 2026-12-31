@@ -140,6 +140,7 @@ class Message(models.Model):
         DONE = "done", "답함"
         FAILED = "failed", "실패"
         LIMITED = "limited", "하루 상한 안내"
+        SKIPPED = "skipped", "부른 것이 아니라 답 안 함"
 
     room = models.ForeignKey(
         Room, on_delete=models.PROTECT, related_name="messages", verbose_name="방"
@@ -183,6 +184,21 @@ class Message(models.Model):
 
     def __str__(self):
         return f"{self.sender}: {self.text[:30]}"
+
+    @property
+    def is_silent(self):
+        """카톡으로 아무것도 보내지 않는 글(단톡방)"""
+        return self.status == self.Status.SKIPPED or (
+            self.status == self.Status.LIMITED and not self.reply
+        )
+
+    @property
+    def status_text(self):
+        if self.status == self.Status.SKIPPED and self.error_code:
+            return "부른 것인지 판단하지 못해 답 안 함"
+        if self.status == self.Status.LIMITED and not self.reply:
+            return "하루 상한을 넘어 답 안 함"
+        return self.get_status_display()
 
     @property
     def seconds(self):
