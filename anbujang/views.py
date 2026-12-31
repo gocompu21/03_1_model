@@ -31,6 +31,7 @@ MAX_BODY_BYTES = 1536 * 1024  # 1MB 사진을 base64 로 적은 길이와 글
 MAX_SEEN_BODY_BYTES = 64 * 1024
 MAX_SEEN_ROOMS = 50  # 한 번에 알려 오는 방
 MAX_AUTO_ROOMS = 300  # 자동 등록하는 방 모두(숨긴 것 포함)
+NEW_ROOM_FOR = timedelta(hours=1)  # 앱이 응답을 놓쳤을 때 다시 알려 주는 동안
 MAX_TEXT_LENGTH = 2000
 MAX_NAME_LENGTH = 100
 RATE_LIMIT = 10  # 방마다 1분에 받는 건수
@@ -106,7 +107,8 @@ def rooms_seen(request):
 def _remember(seen):
     """처음 보는 방은 꺼진 채로 넣고, 아는 방은 마지막 알림 시각만 바꾼다.
 
-    이번에 새로 넣은 방만 돌려준다.
+    알려 온 방 가운데 자동 등록된 지 1시간이 안 된 '새로 발견된 방'을 돌려준다.
+    앱이 응답을 못 받고 다시 물어도 빠지지 않는다. 두 번 알리지 않는 것은 앱이 맡는다.
     """
     with transaction.atomic():
         Setting.load()
@@ -135,11 +137,10 @@ def _remember(seen):
             ],
             ignore_conflicts=True,
         )
-        # 그사이 관리 화면에서 직접 추가한 같은 방은 넣지 않은 것이므로 뺀다
-        rows = Room.objects.filter(
-            name__in=[name for name, _ in new], auto_added=True, last_seen_at=now
+        fresh = Room.objects.active().filter(
+            is_new=True, auto_added=True, created_at__gt=now - NEW_ROOM_FOR
         ).order_by("pk")
-        return [room for room in rows if (room.name, room.is_group) in new]
+        return [room for room in fresh if (room.name.strip(), room.is_group) in seen]
 
 
 def _room_key(room):

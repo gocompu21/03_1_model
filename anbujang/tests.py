@@ -1328,11 +1328,25 @@ class NotifyTests(TestCase):
         self.assertEqual({k for x in r["added"] for k in x}, {"name", "is_group"})
         self.assertEqual({k for x in r["rooms"] for k in x}, {"name", "is_group", "enabled"})
         self.assertFalse(Room.objects.filter(name__startswith="새방", reply_allowed=True).exists())
-        # 다시 알려 와도, 숨긴 뒤에 알려 와도 새 방이 아니다
-        self.assertEqual(self.seen(("새방", True), ("새방", False))["added"], [])
-        Room.objects.filter(name__startswith="새방").update(deleted_at=timezone.now())
-        self.assertEqual(self.seen(("새방", True))["added"], [])
+        # 앱이 응답을 놓치고 다시 물으면 또 알려 준다. 묻지 않은 방은 넣지 않는다
+        self.assertEqual(self.seen(("새방", True), ("새방", False))["added"], r["added"])
+        self.assertEqual(self.seen(("새방", False))["added"], [{"name": "새방", "is_group": False}])
         self.assertEqual(self.seen()["added"], [])
+
+    def test_added_again_only_within_an_hour_while_new(self):
+        self.seen(("새방", True))
+        room = Room.objects.filter(name="새방")
+        for change, expected in (
+            ({"created_at": timezone.now() - timedelta(minutes=59)}, 1),
+            ({"created_at": timezone.now() - timedelta(minutes=61)}, 0),
+            ({"created_at": timezone.now(), "is_new": False, "reply_allowed": True}, 0),
+            ({"is_new": True, "reply_allowed": False, "deleted_at": timezone.now()}, 0),
+            ({"deleted_at": None}, 1),
+            ({"auto_added": False}, 0),
+        ):
+            with self.subTest(change=change):
+                room.update(**change)
+                self.assertEqual(len(self.seen(("새방", True))["added"]), expected)
 
     def test_room_added_by_hand_meanwhile_is_not_new(self):
         real = Room.objects.bulk_create
