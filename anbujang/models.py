@@ -79,6 +79,8 @@ class Room(models.Model):
     name = models.CharField("방 이름", max_length=100)
     is_group = models.BooleanField("단체방", default=False)
     reply_allowed = models.BooleanField("답장 허용", default=False)
+    # 글을 저장만 하고 답도 안내도 하지 않는다. 답장 허용과 함께 켤 수 없다
+    log_only = models.BooleanField("기록만", default=False)
     created_at = models.DateTimeField("만든 시각", auto_now_add=True)
     deleted_at = models.DateTimeField("숨긴 시각", null=True, blank=True)
     is_new = models.BooleanField("새로 발견", default=False)
@@ -97,11 +99,23 @@ class Room(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["name", "is_group"], name="anbujang_room_unique"
-            )
+            ),
+            models.CheckConstraint(
+                condition=~Q(reply_allowed=True, log_only=True), name="anbujang_room_one_mode"
+            ),
         ]
 
     def __str__(self):
         return self.name
+
+    @property
+    def mode(self):
+        """answer(답하기), log(기록만), off(꺼짐)"""
+        return "answer" if self.reply_allowed else "log" if self.log_only else "off"
+
+    @mode.setter
+    def mode(self, value):
+        self.reply_allowed, self.log_only = value == "answer", value == "log"
 
 
 def photo_storage():

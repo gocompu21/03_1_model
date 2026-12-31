@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('anbujang', '0015_memory'),
+        ('anbujang', '0016_memory'),
     ]
 
     operations = [

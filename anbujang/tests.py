@@ -228,9 +228,9 @@ class MessagesApiTests(TestCase):
         ])
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()["rooms"], [
-            {"name": FRIEND, "is_group": False, "enabled": True},
-            {"name": "꺼진방", "is_group": True, "enabled": False},
-            {"name": "모임방", "is_group": True, "enabled": False},
+            {"name": FRIEND, "is_group": False, "enabled": True, "log_only": False},
+            {"name": "꺼진방", "is_group": True, "enabled": False, "log_only": False},
+            {"name": "모임방", "is_group": True, "enabled": False, "log_only": False},
         ])
         new = Room.objects.get(name="모임방")
         self.assertEqual((new.is_new, new.auto_added, new.reply_allowed), (True, True, False))
@@ -333,8 +333,8 @@ class MessagesApiTests(TestCase):
         r = self.client.get(url, headers={"X-Anbujang-Key": KEY})
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json(), {"ok": True, "notify_room": None, "rooms": [
-            {"name": FRIEND, "is_group": False, "enabled": True},
-            {"name": "모임방", "is_group": True, "enabled": False},
+            {"name": FRIEND, "is_group": False, "enabled": True, "log_only": False},
+            {"name": "모임방", "is_group": True, "enabled": False, "log_only": False},
         ]})
         self.assertEqual(self.client.post(url, headers={"X-Anbujang-Key": KEY}).status_code, 405)
 
@@ -575,12 +575,12 @@ class PanelTests(TestCase):
         return self.client.post(PANEL + path, data, follow=True)
 
     def test_add_room(self):
-        r = self.send("rooms/add/", name="  모임 방 ", is_group="1")
+        r = self.send("rooms/add/", name="  모임 방 ", is_group="1", mode="off")
         self.assertContains(r, "'모임 방' 방을 추가했습니다".replace("'", "&#x27;"))
         room = Room.objects.get(name="모임 방")
         self.assertEqual((room.is_group, room.reply_allowed), (True, False))
-        self.assertContains(self.send("rooms/add/", name="모임 방", is_group="1"), "이미 목록에 있습니다")
-        self.send("rooms/add/", name="모임 방", is_group="0", reply_allowed="on", told="1")  # 종류가 다르면 된다
+        self.assertContains(self.send("rooms/add/", name="모임 방", is_group="1", mode="off"), "이미 목록에 있습니다")
+        self.send("rooms/add/", name="모임 방", is_group="0", mode="answer", told="1")  # 종류가 다르면 된다
         self.assertEqual(Room.objects.count(), 3)
         for bad in ({"name": "", "is_group": "0"}, {"name": "가" * 101, "is_group": "0"},
                     {"name": "x", "is_group": "2"}, {"name": "x"}):
@@ -590,18 +590,18 @@ class PanelTests(TestCase):
     def test_edit_room_keeps_messages(self):
         m = self.add(1)
         path = f"rooms/{self.room.pk}/edit/"
-        self.send(path, name="새이름", is_group="0", reply_allowed="on")
+        self.send(path, name="새이름", is_group="0", mode="answer")
         m.refresh_from_db()
         self.assertEqual((m.room.name, m.room.reply_allowed, m.room.context_from), ("새이름", True, None))
-        self.send(path, name="새이름", is_group="1")
+        self.send(path, name="새이름", is_group="1", mode="off")
         self.room.refresh_from_db()
         self.assertTrue(self.room.is_group)
         self.assertFalse(self.room.reply_allowed)
         self.assertIsNotNone(self.room.context_from)
         Room.objects.create(name="다른방", is_group=True)
         Room.objects.create(name="지운방", is_group=True, deleted_at=timezone.now())
-        self.assertContains(self.send(path, name="다른방", is_group="1"), "방이 이미 있습니다")
-        self.assertContains(self.send(path, name="지운방", is_group="1"), "숨긴 방도 확인해")
+        self.assertContains(self.send(path, name="다른방", is_group="1", mode="off"), "방이 이미 있습니다")
+        self.assertContains(self.send(path, name="지운방", is_group="1", mode="off"), "숨긴 방도 확인해")
         self.room.refresh_from_db()
         self.assertEqual(self.room.name, "새이름")
 
@@ -616,7 +616,7 @@ class PanelTests(TestCase):
         self.assertFalse(self.room.reply_allowed)
         for x in ("", "edit/", "delete/"):  # 지운 방은 켤 수 없다
             self.assertEqual(self.send(f"rooms/{self.room.pk}/{x}", on="1").status_code, 404)
-        r = self.send("rooms/add/", name=FRIEND, is_group="0", reply_allowed="on", told="1")
+        r = self.send("rooms/add/", name=FRIEND, is_group="0", mode="answer", told="1")
         self.assertContains(r, "기록이 이어집니다")
         m.refresh_from_db()
         self.assertEqual((m.room_id, m.room.deleted_at, m.room.reply_allowed), (self.room.pk, None, True))
@@ -657,7 +657,7 @@ class PanelTests(TestCase):
         self.assertEqual((self.room.deleted_at, self.room.reply_allowed), (None, False))
 
     def test_group_needs_confirmation_in_forms(self):
-        on = {"is_group": "1", "reply_allowed": "on"}
+        on = {"is_group": "1", "mode": "answer"}
         self.assertContains(self.send("rooms/add/", name="모임방", **on), "저장하지 않았습니다")
         self.assertFalse(Room.objects.filter(name="모임방").exists())
         self.send("rooms/add/", name="모임방", told="1", **on)
@@ -676,10 +676,10 @@ class PanelTests(TestCase):
         self.assertTrue(self.room.is_group and self.room.reply_allowed)
 
     def test_direct_room_needs_confirmation(self):
-        on = {"is_group": "0", "reply_allowed": "on"}
+        on = {"is_group": "0", "mode": "answer"}
         self.assertContains(self.send("rooms/add/", name="친구", **on), "저장하지 않았습니다")
         self.assertFalse(Room.objects.filter(name="친구").exists())
-        self.send("rooms/add/", name="친구", is_group="0")  # 꺼진 채로 넣는 것은 묻지 않는다
+        self.send("rooms/add/", name="친구", is_group="0", mode="off")  # 꺼진 채로 넣는 것은 묻지 않는다
         room = Room.objects.get(name="친구")
         self.assertContains(self.send(f"rooms/{room.pk}/edit/", name="친구", **on), "저장하지 않았습니다")
         self.send(f"rooms/{room.pk}/edit/", name="친구", told="1", **on)
@@ -706,7 +706,7 @@ class PanelTests(TestCase):
 
     def test_adding_found_room_by_hand(self):
         room = Room.objects.create(name="친구", is_new=True, auto_added=True)
-        r = self.send("rooms/add/", name="친구", is_group="0", reply_allowed="on", told="1")
+        r = self.send("rooms/add/", name="친구", is_group="0", mode="answer", told="1")
         self.assertIn(room, r.context["rooms"])
         self.assertTrue(r.context["rooms"].get(pk=room.pk).reply_allowed)
 
@@ -1271,9 +1271,9 @@ class QualityReviewTests(PictureLinkTests):
         room = Room.objects.get(name=" 새 방 ")
         self.client.post(
             f"/dashboard/anbujang/rooms/{room.pk}/edit/",
-            {"name": "새 방", "is_group": "1", "reply_allowed": "on", "told": "1"},
+            {"name": "새 방", "is_group": "1", "mode": "answer", "told": "1"},
         )
-        self.client.post("/dashboard/anbujang/rooms/add/", {"name": "새 방", "is_group": "1"})
+        self.client.post("/dashboard/anbujang/rooms/add/", {"name": "새 방", "is_group": "1", "mode": "off"})
         self.assertEqual(list(Room.objects.filter(is_group=True).values_list("name", "reply_allowed")), [(" 새 방 ", True)])
         for n, name in enumerate(("새 방", " 새 방 "), 2):
             self.assertEqual(self.post("안부장 안녕", n, room=name, is_group=True).status_code, 200)
@@ -1373,7 +1373,7 @@ class NotifyTests(TestCase):
         self.assertEqual(len(r["added"]), 2)
         self.assertEqual({(x["name"].strip(), x["is_group"]) for x in r["added"]}, {("새방", True), ("새방", False)})
         self.assertEqual({k for x in r["added"] for k in x}, {"name", "is_group"})
-        self.assertEqual({k for x in r["rooms"] for k in x}, {"name", "is_group", "enabled"})
+        self.assertEqual({k for x in r["rooms"] for k in x}, {"name", "is_group", "enabled", "log_only"})
         self.assertFalse(Room.objects.filter(name__startswith="새방", reply_allowed=True).exists())
         # 앱이 응답을 놓치고 다시 물으면 또 알려 준다. 묻지 않은 방은 넣지 않는다
         self.assertEqual(self.seen(("새방", True), ("새방", False))["added"], r["added"])
@@ -2007,7 +2007,7 @@ class MemoryTests(TestCase):
         panel = Client()
         panel.force_login(staff)
         panel.post(f"/dashboard/anbujang/rooms/{self.room.pk}/edit/",
-                   {"name": FRIEND, "is_group": "1", "reply_allowed": "on", "told": "1"})
+                   {"name": FRIEND, "is_group": "1", "mode": "answer", "told": "1"})
         self.say("전에 말한 치과", {"recall_talk": {"words": ["치과"]}}, is_group=True)
         self.assertEqual(self.ask.call_args.args[1], [])
         for word in ("화요일", "단것", "둘만의"):
@@ -2333,3 +2333,75 @@ class LogTests(TestCase):
         self.assertIn("이영희: 견학은 화요일이래요", given)
         self.assertNotIn("금요일", given)
         self.assertNotIn("안부장: \n", given)
+
+
+@override_settings(ANBUJANG_KEY=KEY, ANBUJANG_MODEL="fake-model", ANBUJANG_ROUTER_MODEL="fake-lite")
+class LogOnlyTests(TestCase):
+    """기록만 하는 방"""
+
+    setUp_log, item, send = LogTests.setUp, LogTests.item, LogTests.send
+
+    def setUp(self):
+        self.setUp_log()
+        self.room.mode = "log"
+        self.room.save()
+        self.friend = Room.objects.create(name=FRIEND, log_only=True)
+
+    def test_saves_and_never_answers(self):
+        direct = {"room": FRIEND, "sender": FRIEND, "is_group": False}
+        r = self.send([self.item(1, text="안부장 안녕"), self.item(2, **direct), self.item(3, room="꺼진방")])
+        self.assertEqual((r.json()["saved"], r.json()["rejected"]), (2, ["m3"]))
+        for item in (self.item(4, text="안부장 안녕"), self.item(1, text="안부장 안녕"), self.item(5, **direct)):
+            r = self.send(item, "messages/")
+            self.assertEqual((r.status_code, r.json()), (403, {"ok": False, "error": "room_not_allowed"}))
+        self.decide.assert_not_called()
+        self.ask.assert_not_called()
+        self.assertEqual(Message.objects.count(), 2)
+
+    def test_room_list_keeps_old_app_silent(self):
+        rooms = {r["name"]: (r["enabled"], r["log_only"]) for r in self.client.get(
+            "/api/anbujang/rooms/", headers={"X-Anbujang-Key": KEY}).json()["rooms"]}
+        self.assertEqual(rooms, {"모임방": (False, True), "꺼진방": (False, False), FRIEND: (False, True)})
+        seen = self.client.post("/api/anbujang/rooms/seen/", json.dumps({"rooms": [{"name": "새방", "is_group": True}]}),
+                                content_type="application/json", headers={"X-Anbujang-Key": KEY}).json()
+        self.assertIn({"name": "새방", "is_group": True, "enabled": False, "log_only": False}, seen["rooms"])
+
+    def test_no_notice_room(self):
+        setting = Setting.load()
+        setting.notify_room = self.friend
+        setting.save()
+        self.assertIsNone(setting.notify_now)
+        self.client.force_login(get_user_model().objects.create_user("boss", password="x", is_staff=True))
+        self.assertContains(self.client.post(f"{PANEL}notify/", {"notify_room": self.friend.pk}, follow=True), "바꾸지 않았습니다")
+
+    def test_both_modes_at_once_is_impossible(self):
+        from django.db import IntegrityError, transaction
+
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Room.objects.filter(pk=self.room.pk).update(reply_allowed=True)
+
+    def test_panel(self):
+        self.client.force_login(get_user_model().objects.create_user("boss", password="x", is_staff=True))
+        url = f"{PANEL}rooms/{self.room.pk}/"
+
+        def mode():
+            self.room.refresh_from_db()
+            return self.room.mode
+
+        self.client.post(url, {"on": "1"})
+        self.assertEqual(mode(), "log")  # 답하기는 안내를 확인해야 켜진다
+        self.client.post(url, {"on": "1", "told": "1"})
+        self.assertEqual(mode(), "answer")
+        self.assertContains(self.client.post(url, {"on": "log"}, follow=True), "답하지 않고 기록만 합니다")
+        self.assertEqual(mode(), "log")
+        self.client.post(f"{url}edit/", {"name": "모임방", "is_group": "1", "mode": "off"})
+        self.assertEqual(mode(), "off")
+        self.client.post(f"{url}edit/", {"name": "모임방", "is_group": "1", "mode": "log"})
+        self.client.post(f"{url}delete/")
+        self.assertEqual(mode(), "off")
+        found = Room.objects.create(name="새방", is_group=True, is_new=True, auto_added=True)
+        self.client.post(f"{PANEL}rooms/{found.pk}/", {"on": "log"})
+        found.refresh_from_db()
+        self.assertEqual((found.mode, found.is_new), ("log", False))
+        self.client.post(f"{PANEL}rooms/add/", {"name": "오픈방", "is_group": "1", "mode": "log"})
+        self.assertEqual(Room.objects.get(name="오픈방").mode, "log")

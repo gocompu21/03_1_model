@@ -147,7 +147,7 @@ def _remember(seen):
             room_left -= Room.objects.hidden().filter(
                 pk=pk, auto_added=False, messages=None, photos=None
             ).update(
-                name=name, deleted_at=None, reply_allowed=False, is_new=True, auto_added=True, created_at=now
+                name=name, deleted_at=None, reply_allowed=False, log_only=False, is_new=True, auto_added=True, created_at=now
             )
         new = [(name, k[1]) for k, name in seen.items() if k not in known][: max(room_left, 0)]
         Room.objects.bulk_create(
@@ -179,7 +179,7 @@ def _room_list():
     return {
         "notify_room": _room_key(notify) if notify else None,
         "rooms": [
-            {**_room_key(r), "enabled": r.reply_allowed}
+            {**_room_key(r), "enabled": r.reply_allowed, "log_only": r.log_only}
             for r in Room.objects.active().order_by("pk")
         ]
     }
@@ -201,7 +201,7 @@ def messages(request):
 
 @api("POST")
 def log(request):
-    """켜진 방의 글을 저장만 한다. 제미나이를 부르지 않고 상한에도 세지 않는다.
+    """답하기·기록만인 방의 글을 저장만 한다. 제미나이를 부르지 않고 상한에도 세지 않는다.
 
     하나가 잘못돼도 나머지는 저장한다. 저장하지 않은 글은 rejected 로 알려 앱이 다시 보내지 않게 한다.
     """
@@ -220,11 +220,8 @@ def log(request):
         try:
             data = _message_fields(item, MAX_LOG_TEXT)
             key = (data["room"], data["is_group"], data["sender"])
-            if key not in rooms_known:
-                rooms_known[key] = _allowed_room(data, or_none=True)
-            room = rooms_known[key]
-            if room is None:
-                raise ApiError(403, "room_not_allowed")
+            room = rooms_known.get(key) or _allowed_room(data, to_log=True)
+            rooms_known[key] = room
         except ApiError:
             rejected.append(client_id)
             continue
@@ -326,17 +323,15 @@ def _string(data, name, max_length):
     return value
 
 
-def _allowed_room(data, or_none=False):
-    """관리 화면의 방 목록에 있고 켜져 있는 방만 받는다.
+def _allowed_room(data, to_log=False):
+    """답하기인 방의 글만 받는다. to_log: 저장만 할 글이면 기록만인 방도 받는다.
 
     1:1 방 이름은 상대 이름이라 보낸 사람도 같아야 한다. 단톡방은 누가 보내도 된다.
     """
     room = None
     if data["is_group"] or data["sender"].strip() == data["room"].strip():
         room = Room.objects.named(data["room"], data["is_group"])
-    if room is None or room.deleted_at or not room.reply_allowed:
-        if or_none:
-            return None
+    if room is None or room.deleted_at or not (room.reply_allowed or (to_log and room.log_only)):
         raise ApiError(403, "room_not_allowed")
     return room
 

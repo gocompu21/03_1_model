@@ -59,7 +59,7 @@ class RoomForm(forms.Form):
     is_group = forms.TypedChoiceField(
         choices=[("0", "1:1"), ("1", "단톡방")], coerce=lambda v: v == "1"
     )
-    reply_allowed = forms.BooleanField(required=False)
+    mode = forms.ChoiceField(choices=[("answer", "답하기"), ("log", "기록만"), ("off", "꺼짐")])
 
 
 @login_required
@@ -184,15 +184,19 @@ def save_owner(request):
 def switch_room(request, pk):
     room = get_object_or_404(Room.objects.active(), pk=pk)
     on = request.POST.get("on")
+    # on: 1 답하기, log 기록만, 0 끄기
     if on == "1" and not room.reply_allowed and not _told(request):
         messages.error(request, "켜지 않았습니다. 방은 안내를 확인한 뒤에 켤 수 있습니다.")
-    elif on in ("0", "1"):
-        room.reply_allowed = on == "1"
-        if room.reply_allowed:
+    elif on in ("0", "1", "log"):
+        room.mode = {"0": "off", "1": "answer", "log": "log"}[on]
+        if room.mode != "off":
             room.is_new = False
-        room.save(update_fields=["reply_allowed", "is_new"])
-        state = "켰습니다" if room.reply_allowed else "껐습니다"
-        messages.success(request, f"'{room.name}' 방의 답장을 {state}.")
+        room.save(update_fields=["reply_allowed", "log_only", "is_new"])
+        if room.mode == "log":
+            messages.success(request, f"'{room.name}' 방은 답하지 않고 기록만 합니다.")
+        else:
+            state = "켰습니다" if room.reply_allowed else "껐습니다"
+            messages.success(request, f"'{room.name}' 방의 답장을 {state}.")
     return redirect("anbujang_panel:index")
 
 
@@ -216,7 +220,7 @@ def add_room(request):
     again = not created and room.messages.exists()
     room.deleted_at = None
     room.is_new = False
-    room.reply_allowed = data["reply_allowed"]
+    room.mode = data["mode"]
     room.save()
     note = " 전에 나눈 대화 기록이 이어집니다." if again else ""
     messages.success(request, f"'{room.name}' 방을 추가했습니다.{note}")
@@ -246,7 +250,7 @@ def edit_room(request, pk):
         room.name = data["name"]
     room.is_group = data["is_group"]
     room.is_new = False
-    room.reply_allowed = data["reply_allowed"]
+    room.mode = data["mode"]
     room.save()
     messages.success(request, f"'{room.name}' 방을 고쳤습니다.")
     return redirect("anbujang_panel:index")
@@ -258,8 +262,8 @@ def edit_room(request, pk):
 def delete_room(request, pk):
     room = get_object_or_404(Room.objects.active(), pk=pk)
     room.deleted_at = timezone.now()
-    room.reply_allowed = False
-    room.save(update_fields=["deleted_at", "reply_allowed"])
+    room.mode = "off"
+    room.save(update_fields=["deleted_at", "reply_allowed", "log_only"])
     messages.success(request, f"'{room.name}' 방을 숨겼습니다. '숨긴 방 보기'에서 되돌릴 수 있습니다.")
     return redirect("anbujang_panel:index")
 
@@ -270,8 +274,8 @@ def delete_room(request, pk):
 def restore_room(request, pk):
     room = get_object_or_404(Room.objects.hidden(), pk=pk)
     room.deleted_at = None
-    room.reply_allowed = False
-    room.save(update_fields=["deleted_at", "reply_allowed"])
+    room.mode = "off"
+    room.save(update_fields=["deleted_at", "reply_allowed", "log_only"])
     messages.success(request, f"'{room.name}' 방을 되돌렸습니다. 답장은 꺼져 있습니다.")
     return redirect("anbujang_panel:index")
 
@@ -308,7 +312,7 @@ def _room_data(request, room=None):
         already_on = (
             room is not None and room.reply_allowed and room.is_group == data["is_group"]
         )
-        if data["reply_allowed"] and not already_on and not _told(request):
+        if data["mode"] == "answer" and not already_on and not _told(request):
             messages.error(request, "저장하지 않았습니다. 방은 안내를 확인한 뒤에 켤 수 있습니다.")
             return None
         return data

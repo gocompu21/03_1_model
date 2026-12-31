@@ -18,7 +18,7 @@ class ReadOnlyAdmin(admin.ModelAdmin):
 
 @admin.register(Room)
 class RoomAdmin(ReadOnlyAdmin):
-    list_display = ("name", "is_group", "reply_allowed", "is_new", "last_seen_at", "deleted_at")
+    list_display = ("name", "is_group", "reply_allowed", "log_only", "is_new", "last_seen_at", "deleted_at")
 
 
 @admin.register(Message)
