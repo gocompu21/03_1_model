@@ -38,6 +38,21 @@ def notify_choices():
     return Room.objects.active().filter(is_group=False, reply_allowed=True)
 
 
+class OwnerForm(forms.ModelForm):
+    class Meta:
+        model = Setting
+        fields = ["owner_room"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["owner_room"].queryset = owner_choices()
+
+
+def owner_choices():
+    """'답하는 방' 목록의 1:1 방. 꺼 둔 방도 고를 수 있다."""
+    return Room.objects.active().filter(is_group=False, is_new=False)
+
+
 class RoomForm(forms.Form):
     name = forms.CharField(max_length=100)
     is_group = forms.TypedChoiceField(
@@ -64,6 +79,8 @@ def index(request):
         "notify_room": setting.notify_room,
         "notify_now": setting.notify_now,
         "notify_choices": notify_choices(),
+        "owner_room": setting.owner_room,
+        "owner_choices": owner_choices(),
         "used": used,
         "left": max(limit - used, 0),
         "limit_reply": views.LIMIT_REPLY,
@@ -131,6 +148,25 @@ def save_notify(request):
         messages.success(
             request,
             f"새 방이 생기면 '{room.name}' 카톡으로 알려 드립니다." if room else "새 방 알림을 받지 않습니다.",
+        )
+    return redirect("anbujang_panel:index")
+
+
+@login_required
+@staff_member_required
+@require_POST
+def save_owner(request):
+    form = OwnerForm(request.POST, instance=Setting.load())
+    if not form.is_valid():
+        messages.error(request, "바꾸지 않았습니다. '답하는 방'에 있는 1:1 방 가운데 골라 주세요.")
+    else:
+        # 하루 상한을 함께 덮지 않게 이 칸만 저장한다
+        form.instance.save(update_fields=["owner_room"])
+        room = form.instance.owner_room
+        messages.success(
+            request,
+            f"'{room.name}' 방에서만 '대표님'이라 부릅니다." if room
+            else "대표님 방을 비웠습니다. 모든 방에서 이름으로 부릅니다.",
         )
     return redirect("anbujang_panel:index")
 

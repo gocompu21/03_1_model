@@ -7,7 +7,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('anbujang', '0006_photo_link'),
+        ('anbujang', '0008_pick_owner_room'),
     ]
 
     operations = [

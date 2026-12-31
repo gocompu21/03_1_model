@@ -8,6 +8,7 @@ urlpatterns = [
     path("", panel.index, name="index"),
     path("limit/", panel.save_limit, name="save_limit"),
     path("notify/", panel.save_notify, name="save_notify"),
+    path("owner/", panel.save_owner, name="save_owner"),
     path("photos/<int:pk>/", panel.photo, name="photo"),
     path("rooms/add/", panel.add_room, name="add_room"),
     path("rooms/<int:pk>/", panel.switch_room, name="switch_room"),

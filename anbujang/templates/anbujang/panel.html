@@ -211,7 +211,7 @@
                 <h3>4. 저장되는 것과 구글로 가는 것</h3>
                 <ul>
                     <li><strong>이 서버에 저장:</strong> 방 이름, 보낸 사람, 글과 그 답, 시각, 사용량. <strong>켜진 1:1 방에서 온 글은 '안부장'을 부르지 않아도 모두 저장되고 구글로 넘어갑니다.</strong> 단톡방은 '안부장'을 부른 글만입니다. 저절로 지워지지 않습니다.</li>
-                    <li><strong>구글 제미나이로 보냄:</strong> 위에서 저장한 그 글과, 같은 방에서 바로 앞에 주고받은 글과 답 {{ history_turns }}번까지, 그리고 studynamu에서 찾은 관련 글(용어 사전, 기본서, 기출문제). 회원 정보와 회원의 질문 기록은 찾지도 넘기지도 않습니다. 방 이름은 보내지 않습니다. 보낸 사람 이름은 1:1 방에서는 보내지 않고, 단톡방에서는 누구 글인지 알 수 있게 함께 보냅니다.</li>
+                    <li><strong>구글 제미나이로 보냄:</strong> 위에서 저장한 그 글과, 같은 방에서 바로 앞에 주고받은 글과 답 {{ history_turns }}번까지, 그리고 studynamu에서 찾은 관련 글(용어 사전, 기본서, 기출문제). 회원 정보와 회원의 질문 기록은 찾지도 넘기지도 않습니다. 방 이름은 보내지 않습니다. 보낸 사람 이름은 대표님 방에서는 보내지 않습니다. 그 밖의 1:1 방에서는 이름을 부르려고(그림 글자나 숫자가 든 이름은 빼고), 단톡방에서는 누구 글인지 알 수 있게 함께 보냅니다.</li>
                     <li>켜진 방에서 답할 글과 함께 온 <strong>사진</strong>도 이 서버에 저장되고 구글 제미나이로 넘어갑니다. 찍은 곳 같은 숨은 정보는 지우고 저장하며, 관리자만 이 화면에서 볼 수 있습니다. 지금은 저절로 지워지지 않습니다.</li>
                     <li><strong>사진 링크:</strong> 링크 페이지에는 studynamu 사진과 이름, 짧은 설명만 나옵니다. 보내 주신 사진이나 나눈 대화는 나오지 않습니다.</li>
                     <li><strong>카톡 알림이 온 방의 이름(1:1은 친구 이름)</strong>과 종류, 마지막 알림 시각도 이 서버에 저장됩니다. 꺼진 방의 글 내용은 저장하지도 구글로 보내지도 않습니다.</li>
@@ -250,6 +250,7 @@
                     <span>
                         <strong>{{ room.name }}</strong>
                         <span class="kind">{% if room.is_group %}단톡방{% else %}1:1{% endif %}</span>
+                        {% if room.pk == owner_room.pk and not room.is_group %}<span class="kind">대표님 방</span>{% endif %}
                         {% if room.reply_allowed %}<span class="badge on">켜짐</span>{% else %}<span class="badge off">꺼짐</span>{% endif %}
                     </span>
                     <span class="room-buttons">
@@ -305,6 +306,19 @@
                     </div>
                 </form>
             </dialog>
+
+            <h3 class="list-title">대표님 방</h3>
+            <p class="hint">이 방에서만 '대표님'이라 부릅니다. 다른 1:1 방에서는 '홍길동님'처럼 이름으로 부르고, 별명이나 그림 글자라 부르기 어색하면 호칭 없이 답합니다.{% if not owner_room %} <strong>지금은 정해져 있지 않아 모두 이름으로 부릅니다.</strong>{% endif %}</p>
+            <form class="limit-form" method="post" action="{% url 'anbujang_panel:save_owner' %}">
+                {% csrf_token %}
+                <label for="owner_room">대표님 방</label>
+                <select id="owner_room" name="owner_room">
+                    {% if owner_room and owner_room not in owner_choices %}<option disabled selected>{{ owner_room.name }} (목록에 없음)</option>{% endif %}
+                    <option value="">정하지 않기</option>
+                    {% for room in owner_choices %}<option value="{{ room.pk }}"{% if room.pk == owner_room.pk %} selected{% endif %}>{{ room.name }}</option>{% endfor %}
+                </select>
+                <button type="submit">바꾸기</button>
+            </form>
 
             <h3 class="list-title">새로 발견된 방 (꺼짐) {{ found|length }}개</h3>
             <p class="hint">안부장 폰에 카톡 알림이 온 방입니다. 켜시기 전에는 답하지 않습니다. 쓰지 않을 방은 숨기시면 다시 올라오지 않습니다. 방이 많으면 상자 안을 밀어 내려 보세요.{% if auto_count >= auto_max %} <strong>자동 등록 {{ auto_max }}개가 다 차서 새 방이 더 올라오지 않습니다. 필요한 방은 직접 추가해 주세요.</strong>{% endif %}</p>
@@ -454,6 +468,7 @@
                 <tbody>
                     <tr><th scope="row">답하는 방</th><td>{% for room in rooms %}{% if room.reply_allowed %}<div>{{ room.name }} ({% if room.is_group %}단톡방{% else %}1:1{% endif %})</div>{% endif %}{% endfor %}<span class="hint">1:1 방은 그 상대의 글에 모두, 단톡방은 누가 부르든 부른 글에만 답합니다.</span></td></tr>
                     <tr><th scope="row">부르는 말</th><td>1:1 방은 없음, 단톡방은 '안부장'<br><span class="hint">단톡방에서는 글에 이 말이 있어야 답합니다. (폰 앱)</span></td></tr>
+                    <tr><th scope="row">부르는 이름</th><td>{% if owner_room %}{{ owner_room.name }} 방은 '대표님'{% else %}대표님 방이 정해져 있지 않음{% endif %}<br><span class="hint">다른 방에서는 이름에 '님'을 붙입니다. 거기서는 대표님의 일정이나 다른 대화를 아는 것처럼 말하지 않게 합니다.</span></td></tr>
                     <tr><th scope="row">하루 상한</th><td>{{ limit }}건<br><span class="hint">한국 시각 밤 12시 기준. 1:1 방의 "응", "고마워" 같은 짧은 글도 답하면 한 건입니다. 맨 위에서 바꿀 수 있습니다.</span></td></tr>
                     <tr><th scope="row">1분 제한</th><td>서버 {{ server_rate }}건, 폰 앱 5건<br><span class="hint">폰 앱이 먼저 걸립니다. 넘은 글에는 답하지 않습니다. 잇달아 보내신 글은 묶어서 한 번에 답할 수 있습니다.</span></td></tr>
                     <tr><th scope="row">앞 대화 참고</th><td>최근 {{ history_turns }}번<br><span class="hint">같은 방에서 묻고 답한 것을 함께 보고 답합니다.</span></td></tr>

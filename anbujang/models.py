@@ -23,6 +23,11 @@ class Setting(models.Model):
         "Room", null=True, blank=True, on_delete=models.SET_NULL,
         related_name="+", verbose_name="새 방 알림 받을 방",
     )
+    # 이 방에서만 상대를 '대표님'이라 부른다. 비어 있으면 모두 이름으로 부른다
+    owner_room = models.ForeignKey(
+        "Room", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="+", verbose_name="대표님 방",
+    )
 
     class Meta:
         verbose_name = "설정"
@@ -39,6 +44,9 @@ class Setting(models.Model):
         if room and room.reply_allowed and not room.is_group and room.deleted_at is None:
             return room
         return None
+
+    def is_owner(self, room):
+        return not room.is_group and room.pk == self.owner_room_id
 
 
 class ActiveRooms(models.QuerySet):
