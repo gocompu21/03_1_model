@@ -454,6 +454,25 @@ class PanelTests(TestCase):
         self.room.refresh_from_db()
         self.assertEqual((self.room.deleted_at, self.room.reply_allowed), (None, False))
 
+    def test_group_needs_confirmation_in_forms(self):
+        on = {"is_group": "1", "reply_allowed": "on"}
+        self.assertContains(self.send("rooms/add/", name="모임방", **on), "저장하지 않았습니다")
+        self.assertFalse(Room.objects.filter(name="모임방").exists())
+        self.send("rooms/add/", name="모임방", told="1", **on)
+        room = Room.objects.get(name="모임방")
+        self.assertTrue(room.reply_allowed)
+        # 이미 켜져 있던 단톡방은 이름만 바꿀 때 다시 묻지 않는다
+        self.send(f"rooms/{room.pk}/edit/", name="새모임방", **on)
+        room.refresh_from_db()
+        self.assertEqual((room.name, room.reply_allowed), ("새모임방", True))
+        # 켜져 있던 1:1 을 단톡방으로 바꿀 때는 묻는다
+        self.assertContains(self.send(f"rooms/{self.room.pk}/edit/", name=FRIEND, **on), "저장하지 않았습니다")
+        self.room.refresh_from_db()
+        self.assertFalse(self.room.is_group)
+        self.send(f"rooms/{self.room.pk}/edit/", name=FRIEND, told="1", **on)
+        self.room.refresh_from_db()
+        self.assertTrue(self.room.is_group and self.room.reply_allowed)
+
     def test_adding_found_room_by_hand(self):
         room = Room.objects.create(name="친구", is_new=True, auto_added=True)
         r = self.send("rooms/add/", name="친구", is_group="0", reply_allowed="on")

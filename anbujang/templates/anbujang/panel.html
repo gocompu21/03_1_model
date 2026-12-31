@@ -257,7 +257,7 @@
 
             <dialog id="edit-{{ room.pk }}" aria-labelledby="edit-title-{{ room.pk }}">
                 <h3 id="edit-title-{{ room.pk }}">방 수정</h3>
-                <form method="post" action="{% url 'anbujang_panel:edit_room' room.pk %}" class="room-form">
+                <form method="post" action="{% url 'anbujang_panel:edit_room' room.pk %}" class="room-form"{% if room.is_group and room.reply_allowed %} data-already-on{% endif %}>
                     {% csrf_token %}
                     {% include "anbujang/_room_fields.html" with key=room.pk %}
                     <p class="hint">이름을 바꿔도 대화 기록은 이 방에 그대로 이어집니다. 종류를 바꾸면 그 전에 나눈 대화는 답할 때 참고하지 않습니다.</p>
@@ -345,13 +345,26 @@
                 </form>
             </dialog>
             <script>
+                // 단톡방을 켤 때는 어디서 켜든 이 창에서 확인을 받는다.
+                // waiting: 확인하면 이어서 저장할 추가·수정 칸 (켜기 단추로 왔으면 null)
+                const tell = document.getElementById('tell');
+                let waiting = null;
+                function askTold(name, form) {
+                    waiting = form;
+                    document.getElementById('tell-name').textContent = name;
+                    tell.showModal();
+                }
                 document.querySelectorAll('[data-tell]').forEach(function (button) {
                     button.addEventListener('click', function () {
-                        const box = document.getElementById('tell');
-                        document.getElementById('tell-name').textContent = button.dataset.name;
-                        box.querySelector('form').action = button.dataset.tell;
-                        box.showModal();
+                        tell.querySelector('form').action = button.dataset.tell;
+                        askTold(button.dataset.name, null);
                     });
+                });
+                tell.querySelector('form').addEventListener('submit', function (event) {
+                    if (!waiting) return;
+                    event.preventDefault();
+                    waiting.elements.told.value = '1';
+                    waiting.submit();
                 });
                 document.getElementById('room-search').addEventListener('input', function () {
                     const plain = function (t) { return t.toLowerCase().replace(/\s/g, ''); };
@@ -376,6 +389,13 @@
                 });
                 // 단톡방을 고르면 알릴 것을 보이고, 답장은 꺼진 채로 시작한다
                 document.querySelectorAll('.room-form').forEach(function (form) {
+                    form.addEventListener('submit', function (event) {
+                        const turningOn = form.elements.is_group.value === '1'
+                            && form.elements.reply_allowed.checked && !('alreadyOn' in form.dataset);
+                        if (!turningOn) return;
+                        event.preventDefault();
+                        askTold(form.elements.name.value.trim(), form);
+                    });
                     form.querySelectorAll('[name=is_group]').forEach(function (radio) {
                         radio.addEventListener('change', function () {
                             const group = form.elements.is_group.value === '1';
