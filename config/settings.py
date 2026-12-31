@@ -73,6 +73,11 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 # 안부장 카톡 (anbujang 앱). 키가 비어 있으면 모든 요청을 거절한다
 ANBUJANG_KEY = os.getenv("ANBUJANG_KEY", "")
 ANBUJANG_MODEL = os.getenv("ANBUJANG_MODEL", "gemini-3.8-flash")
+# 무슨 뜻인지 고르는 데 쓰는 빠른 모델
+ANBUJANG_ROUTER_MODEL = os.getenv("ANBUJANG_ROUTER_MODEL", "gemini-3.5-flash-lite")
+ANBUJANG_ROUTER_THINKING = os.getenv("ANBUJANG_ROUTER_THINKING", "minimal")
+# 기출문제를 내는 방: owner(대표님 방만), direct(1:1 모두), all(단톡방까지)
+ANBUJANG_QUIZ_ROOMS = os.getenv("ANBUJANG_QUIZ_ROOMS", "owner")
 ANBUJANG_PHOTO_DIR = os.getenv("ANBUJANG_PHOTO_DIR", str(BASE_DIR / "private" / "anbujang"))
 ANBUJANG_TIMEOUT = 20  # 초. gunicorn 제한(180초)보다 짧아야 한다
 # 단톡방에도 사진 링크를 보낼지. 켜려면 .env 에 ANBUJANG_GROUP_PHOTO_LINKS=1

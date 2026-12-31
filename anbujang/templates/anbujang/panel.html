@@ -192,6 +192,14 @@
                     <li>솔나방 사진 보여 줘</li>
                 </ul>
 
+                <p><strong>기출문제</strong>도 드립니다{% if quiz_rooms == "owner" %}(대표님 방에서만){% elif quiz_rooms == "direct" %}(1:1 방에서만){% endif %}. 편하게 말씀하시면 알아듣습니다. 문제와 정답, 설명은 studynamu에 있는 그대로이고, 제미나이가 지어내지 않습니다.</p>
+                <ul>
+                    <li>소나무재선충 기출 뽑아 줘</li>
+                    <li>해충학 문제 하나 내 줘</li>
+                    <li>9회 39번 보여 줘</li>
+                    <li>푸실 때는 "3번", "다음", "정답", "해설", "목록", "그만"</li>
+                </ul>
+
                 <h3>2. 잠깐 멈추는 법</h3>
                 <ul>
                     <li><strong>조용히 멈추기:</strong> 안부장 폰의 '안부장 알림답장' 앱에서 자동 답장 스위치를 끕니다. 글이 서버로 오지 않고 답도 가지 않습니다.</li>
@@ -453,7 +461,7 @@
                     <tr><th></th>{% for name, s in periods %}<th class="num">{{ name }}</th>{% endfor %}</tr>
                 </thead>
                 <tbody>
-                    <tr><td><strong>답한 것</strong><br><span class="hint">제미나이 답을 만들어 폰에 돌려준 건수</span></td>{% for name, s in periods %}<td class="num">{{ s.done|intcomma }}건</td>{% endfor %}</tr>
+                    <tr><td><strong>답한 것</strong><br><span class="hint">답을 폰에 돌려준 건수</span></td>{% for name, s in periods %}<td class="num">{{ s.done|intcomma }}건</td>{% endfor %}</tr>
                     <tr><td><strong>실패</strong><br><span class="hint">제미나이가 답을 주지 못한 건수</span></td>{% for name, s in periods %}<td class="num">{{ s.failed|intcomma }}건</td>{% endfor %}</tr>
                     <tr><td><strong>상한 안내</strong><br><span class="hint">하루 상한을 넘어 "내일 다시"라고 답한 건수</span></td>{% for name, s in periods %}<td class="num">{{ s.limited|intcomma }}건</td>{% endfor %}</tr>
                     <tr><td><strong>보낸 토큰</strong><br><span class="hint">토큰은 글자 양을 재는 단위로, 요금의 기준입니다. 질문과 앞 대화의 양</span></td>{% for name, s in periods %}<td class="num">{{ s.input_tokens|intcomma }}</td>{% endfor %}</tr>
@@ -469,9 +477,10 @@
                     <tr><th scope="row">답하는 방</th><td>{% for room in rooms %}{% if room.reply_allowed %}<div>{{ room.name }} ({% if room.is_group %}단톡방{% else %}1:1{% endif %})</div>{% endif %}{% endfor %}<span class="hint">1:1 방은 그 상대의 글에 모두, 단톡방은 누가 부르든 부른 글에만 답합니다.</span></td></tr>
                     <tr><th scope="row">부르는 말</th><td>1:1 방은 없음, 단톡방은 '안부장'<br><span class="hint">단톡방에서는 글에 이 말이 있어야 답합니다. (폰 앱)</span></td></tr>
                     <tr><th scope="row">부르는 이름</th><td>{% if owner_room %}{{ owner_room.name }} 방은 '대표님'{% else %}대표님 방이 정해져 있지 않음{% endif %}<br><span class="hint">다른 방에서는 이름에 '님'을 붙입니다. 거기서는 대표님의 일정이나 다른 대화를 아는 것처럼 말하지 않게 합니다.</span></td></tr>
-                    <tr><th scope="row">하루 상한</th><td>{{ limit }}건<br><span class="hint">한국 시각 밤 12시 기준. 1:1 방의 "응", "고마워" 같은 짧은 글도 답하면 한 건입니다. 맨 위에서 바꿀 수 있습니다.</span></td></tr>
+                    <tr><th scope="row">하루 상한</th><td>{{ limit }}건<br><span class="hint">한국 시각 밤 12시 기준. 1:1 방의 "응", "고마워" 같은 짧은 글도 답하면 한 건입니다. 기출을 풀며 "3번", "다음"처럼 짧게 하신 말은 제미나이를 쓰지 않아 세지 않습니다. 맨 위에서 바꿀 수 있습니다.</span></td></tr>
                     <tr><th scope="row">1분 제한</th><td>서버 {{ server_rate }}건, 폰 앱 5건<br><span class="hint">폰 앱이 먼저 걸립니다. 넘은 글에는 답하지 않습니다. 잇달아 보내신 글은 묶어서 한 번에 답할 수 있습니다.</span></td></tr>
                     <tr><th scope="row">앞 대화 참고</th><td>최근 {{ history_turns }}번<br><span class="hint">같은 방에서 묻고 답한 것을 함께 보고 답합니다.</span></td></tr>
+                    <tr><th scope="row">기출문제</th><td>{% if quiz_rooms == "all" %}모든 방{% elif quiz_rooms == "direct" %}1:1 방{% else %}대표님 방에서만{% endif %}<br><span class="hint">풀던 문제는 1시간 동안 기억합니다. 그림이나 표가 있는 문제는 카톡으로 보여 드릴 수 없어 뺍니다.</span></td></tr>
                     <tr><th scope="row">studynamu 자료</th><td>한 번에 {{ material_chars|intcomma }}자까지<br><span class="hint">용어 사전, 기본서, 기출문제에서 맞는 글을 찾아 함께 넘깁니다. 못 찾으면 일반 지식으로 답합니다. 무엇을 넘겼는지는 대화 기록에 나옵니다.</span></td></tr>
                     <tr><th scope="row">사진 보내기</th><td>링크로, {{ link_days }}일 동안{% if group_links %} (1:1과 단톡방){% else %} (1:1 방에서만){% endif %}<br><span class="hint">studynamu 암기 사진(해충, 병해, 수목)에서 이름이 정확히 맞는 것만 보냅니다. 없으면 없다고 답합니다. 링크를 가진 사람은 로그인 없이 볼 수 있습니다.{% if not group_links %} 단톡방에서 사진을 달라고 하면 "{{ group_photo_reply }}"라고만 답합니다.{% endif %}</span></td></tr>
                     <tr><th scope="row">늦어질 때</th><td>6초 뒤 "확인 중입니다"<br><span class="hint">답이 6초 안에 안 오면 폰 앱이 먼저 알리고, 답은 이어서 보냅니다.</span></td></tr>

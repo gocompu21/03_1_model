@@ -56,8 +56,11 @@ class Material:
     ms: int = 0
 
 
-def search(question, previous=""):
-    """question 과 관련된 자료. '그럼 방제는?'처럼 이어 묻는 글은 앞 질문도 함께 본다.
+def search(question, previous="", topics=None):
+    """question 과 관련된 자료.
+
+    topics: 뜻을 읽어 고른 찾을 말들(router.py). 없거나 그것으로 못 찾으면 질문의 낱말로
+    찾고, 이때 '그럼 방제는?'처럼 이어 묻는 글은 앞 질문도 함께 본다.
 
     못 찾거나 오류가 나면 빈 자료를 돌려준다. 자료 때문에 답을 못 하는 일은 없다.
     """
@@ -70,7 +73,8 @@ def search(question, previous=""):
             if connection.vendor == "postgresql":
                 with connection.cursor() as cursor:
                     cursor.execute(f"SET LOCAL statement_timeout = {DB_TIMEOUT_MS}")
-            parts = _collect(query)
+            parts = _collect(query, names_in(topics)) if topics else []
+            parts = parts or _collect(query)
     except Exception as e:
         logger.warning("anbujang: 자료 찾기 실패 (%s)", type(e).__name__)
         parts = []
@@ -86,7 +90,20 @@ def search(question, previous=""):
     return material
 
 
-def _collect(query):
+def names_in(topics):
+    """[{"names": [...]}, …] 에서 쓸 수 있는 이름만 한 줄로."""
+    names = [
+        name.strip()[:30]
+        for topic in (topics if isinstance(topics, list) else [])[:4]
+        if isinstance(topic, dict) and isinstance(topic.get("names"), list)
+        for name in topic["names"][:6]
+        if isinstance(name, str)
+    ]
+    return [n for n in dict.fromkeys(names) if len(_key(n)) > 1 and _key(n) not in STOP_WORDS]
+
+
+def _collect(query, names=()):
+    """names: 제미나이가 고른 이름들. 우리 자료에 실제로 있는 것만 쓴다."""
     from practice.models import Chapter
 
     chapters = [
@@ -95,12 +112,17 @@ def _collect(query):
             content__author__is_staff=True  # 빈 목차에는 회원도 글을 쓸 수 있어 관리자 글만 본다
         ).values_list("pk", "code", "title")
     ]
-    terms = _terms_in(query)
-    keywords = _pick_words(query, set(terms) | {k for c in chapters for k in c[2]})
+    terms = _terms_in("|".join(names) or query)
+    vocabulary = set(terms) | {k for c in chapters for k in c[2]}
+    keywords = [
+        word for name in names or [query] for word in [*_pick_words(name, vocabulary), *([_key(name)] if names else [])]
+    ]
+    keywords = list(dict.fromkeys(keywords))[:MAX_KEYWORDS]
     if not keywords:
         return []
 
-    questions, rarity = _rank_questions(keywords)
+    questions, rarity, count = _rank_questions(keywords)
+    keywords = [k for k in keywords if k in vocabulary or count[k]]
     keywords.sort(key=lambda k: (-rarity[k], -len(k)))
     words = set(keywords) | _plain_words(query)
 
@@ -258,11 +280,12 @@ def _term_parts(pks, words):
 
 
 def _rank_questions(keywords):
-    """(문제 pk 목록, 낱말마다 드문 정도)"""
+    """(문제 pk 목록, 낱말마다 드문 정도, 낱말마다 나온 문제 수)"""
     from exam.models import Question
 
     choices = [x for n in range(1, 6) for x in (Value(" "), f"choice{n}")]
-    rows = Question.objects.order_by().annotate(
+    # 0회는 회원이 만든 모의고사를 담는 자리라 기출이 아니다
+    rows = Question.objects.exclude(exam__round_number=0).order_by().annotate(
         body=Lower(Concat("content", *choices, output_field=TextField()))
     ).values_list("pk", "body", "exam__round_number")
 
@@ -282,7 +305,7 @@ def _rank_questions(keywords):
         for pk, hits, round_number in matched
         if len(hits) > 1 or count[hits[0]] <= COMMON_IN_QUESTIONS
     ]
-    return [pk for _, _, pk in sorted(scored)[:MAX_QUESTIONS]], rarity
+    return [pk for _, _, pk in sorted(scored)[:MAX_QUESTIONS]], rarity, count
 
 
 def _is_in(word, body):

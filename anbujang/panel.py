@@ -99,6 +99,7 @@ def index(request):
         "link_days": LINK_DAYS,
         "group_links": settings.ANBUJANG_GROUP_PHOTO_LINKS,
         "group_photo_reply": views.GROUP_PHOTO_REPLY,
+        "quiz_rooms": settings.ANBUJANG_QUIZ_ROOMS,
         "server_rate": views.RATE_LIMIT,
         "history_turns": views.HISTORY_TURNS,
         "max_text": views.MAX_TEXT_LENGTH,

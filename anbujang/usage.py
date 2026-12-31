@@ -17,9 +17,14 @@ def month_start():
 
 
 def used_today():
-    """상한에 세는 글: 오늘 제미나이에 물은 글. 실패한 것도 센다."""
-    return Message.objects.filter(started_at__gte=today_start()).exclude(
-        status=Status.LIMITED
+    """상한에 세는 글: 오늘 제미나이에 물은 글. 실패한 것도 센다.
+
+    '3번', '다음'처럼 제미나이 없이 답한 글은 모델 이름이 비어 있고, 세지 않는다.
+    """
+    return (
+        Message.objects.filter(started_at__gte=today_start())
+        .exclude(status=Status.LIMITED)
+        .exclude(status=Status.DONE, model_name="")
     )
 
 

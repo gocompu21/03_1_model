@@ -98,6 +98,32 @@ def find(text, previous="", has_photo=False):
     return Found(True)
 
 
+def pick(topics, text):
+    """제미나이가 고른 이름에서 우리 사진에 있는 것. topics 는 router.py 의 묶음들."""
+    try:
+        known, items = _known(), []
+        for topic in topics if isinstance(topics, list) else []:
+            names = topic.get("names") if isinstance(topic, dict) else None
+            keys = [_key(n) for n in names if isinstance(n, str)] if isinstance(names, list) else []
+            hit = next((known[k] for k in keys if k in known and not _part_of_other(k, keys, text)), None)
+            if hit:
+                items.append({"kind": hit[0], "name": hit[1]})
+        items = [item for n, item in enumerate(items) if item not in items[:n]]
+        return Found(True, [i for i in items if pictures(i)][:MAX_NAMES])
+    except Exception as e:
+        logger.warning("anbujang: 사진 찾기 실패 (%s)", type(e).__name__)
+    return Found(True)
+
+
+def _part_of_other(key, keys, text):
+    """'장수하늘소'를 물었는데 '하늘소'를 고른 것처럼 다른 이름의 뒷부분인지."""
+    for token in re.findall(r"[0-9A-Za-z가-힣]+", text.lower()):
+        at = token.find(key)
+        if at > 0 and not any(token.startswith(k) and len(k) >= at + len(key) for k in keys if k != key):
+            return True
+    return False
+
+
 def pictures(item):
     """그 이름의 사진 줄. 정해 둔 세 앱의 폴더에 있는 파일만 돌려준다."""
     kind = item.get("kind")

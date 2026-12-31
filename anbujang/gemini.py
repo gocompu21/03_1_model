@@ -46,6 +46,7 @@ COMMON_PROMPT = """- 한국어 존댓말로 답합니다.
 - 읽기 좋게 문단 사이에는 빈 줄을 하나 넣습니다. 여러 가지를 나열할 때는 한 줄에 하나씩 '1.', '2.'처럼 번호를 붙여 짧게 씁니다. 한두 문장이면 되는 답에는 목록을 쓰지 않습니다.
 - 모르는 것은 모른다고 합니다. 지금의 날씨나 뉴스처럼 확인할 수 없는 것은 확인할 수 없다고 합니다.
 - 당신은 이 대화에서 글로 답하는 일만 할 수 있습니다. 파일을 고치거나, 연락하거나, 예약하거나, 알림을 맞추는 일은 할 수 없습니다. 하지 않은 일을 했다고 하거나 하겠다고 약속하지 않습니다.
+- 기출문제나 시험 문제를 지어내거나 기억으로 내지 않습니다.
 - 인터넷 주소(링크)는 쓰지 않습니다. 주소를 물으면 주소는 알려 드릴 수 없다고 합니다.
 """
 
@@ -156,12 +157,13 @@ def _who(is_group, is_owner, name):
 
 
 def ask(text, history=(), is_group=False, photo=None, material="", pictures=None,
-        is_owner=False, name=""):
+        is_owner=False, name="", timeout=None):
     """history: 오래된 것부터 (받은 글, 답) 목록. 단톡방 글은 '이름: 내용' 모양이다.
 
     photo: 마지막 글과 함께 온 사진(JPEG 바이트).
     material: library.search 가 찾은 글.
     pictures: 사진을 달라는 글일 때 링크로 붙일 사진 이름들. 못 찾았으면 빈 목록.
+    timeout: 기다리는 시간(초).
     is_owner: 대표님 방인지. name: 대표님 방이 아닌 1:1 방의 상대 이름.
     """
     # 무거운 SDK 는 쓸 때만 불러온다 (서버 메모리가 작다)
@@ -198,7 +200,7 @@ def ask(text, history=(), is_group=False, photo=None, material="", pictures=None
     try:
         with genai.Client(
             api_key=settings.GEMINI_API_KEY,
-            http_options=types.HttpOptions(timeout=settings.ANBUJANG_TIMEOUT * 1000),
+            http_options=types.HttpOptions(timeout=int((timeout or settings.ANBUJANG_TIMEOUT) * 1000)),
         ) as client:
             response = client.models.generate_content(
                 model=settings.ANBUJANG_MODEL,

@@ -6,6 +6,7 @@ import re
 import tempfile
 from datetime import timedelta
 from types import SimpleNamespace
+from unittest import addModuleCleanup
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -16,12 +17,21 @@ from django.test import Client, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
-from . import gemini, library, photos, pictures, usage
-from .models import Message, Photo, PhotoLink, Room, Setting, photo_storage
+from . import gemini, library, photos, pictures, quiz, router, usage
+from .models import Message, Photo, PhotoLink, QuizState, Room, Setting, photo_storage
 
 URL = "/api/anbujang/messages/"
 KEY = "unit-test-key"
 FRIEND = "홍길동"
+
+_decide = router.decide
+
+
+def setUpModule():
+    """뜻 판단은 진짜 제미나이를 부르지 않게 막는다. 실패한 것으로 치고 낱말 방식으로 답한다."""
+    patcher = patch("anbujang.router.decide", return_value=None)
+    patcher.start()
+    addModuleCleanup(patcher.stop)
 
 
 @override_settings(ANBUJANG_KEY=KEY, ANBUJANG_MODEL="fake-model")
@@ -56,7 +66,8 @@ class MessagesApiTests(TestCase):
         return Message.objects.create(**{
             "room": self.room, "client_id": f"old-{n}", "sender": FRIEND,
             "text": f"질문{n}", "reply": f"답{n}" if status == "done" else "",
-            "sent_at": timezone.now(), "started_at": timezone.now(), "status": status, **kw,
+            "sent_at": timezone.now(), "started_at": timezone.now(), "status": status,
+            "model_name": "fake-model", **kw,
         })
 
     def test_key(self):
@@ -469,7 +480,7 @@ class PanelTests(TestCase):
         now = timezone.now()
         return Message.objects.create(**{
             "room": self.room, "client_id": f"m{n}", "sender": FRIEND, "text": f"질문{n}",
-            "sent_at": now, "started_at": now, "status": status, **kw,
+            "sent_at": now, "started_at": now, "status": status, "model_name": "fake-model", **kw,
         })
 
     def test_only_staff(self):
@@ -1506,3 +1517,310 @@ class OwnerRoomTests(TestCase):
         Room.objects.create(name="다른 방", reply_allowed=True)
         pick(apps, None)
         self.assertIsNone(Setting.load().owner_room)
+
+
+class PlainTextTests(TestCase):
+    def test_html_and_math_become_readable(self):
+        for source, expected in (
+            ("옳은 것은? \r\n<div style=\"border: 2px\">ㄱ. 가<br>ㄴ. 나</div>", "옳은 것은?\nㄱ. 가\nㄴ. 나"),
+            ("<지위지수곡선>을 &lt;보기&gt;에서", "<지위지수곡선>을 <보기>에서"),
+            ("<em>옳은</em> <i>Pinus densiflora</i> **굵게**", "옳은 Pinus densiflora 굵게"),
+            ("설명입니다. [[사진:a.jpg|솔나방|CC BY|https://x.y/z]]", "설명입니다."),
+            ("$CO_2$ $Ca^{2+}$ 10<sup>3</sup>", "CO₂ Ca²⁺ 10³"),
+            (r"$15^\circ\text{C}$ $5\%$ $0.2 \sim 1.0\mum$", "15°C 5% 0.2 ~ 1.0μm"),
+            (r"$\frac{a+b}{\text{c}}$ $\psi_s$ $12\text{ cmol}_c\text{/kg}$", "(a+b)/c ψs 12 cmolc/kg"),
+            ("x < 3 이고 y > 2", "x < 3 이고 y > 2"), (None, ""),
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(quiz.plain(source), expected)
+
+
+def topics(*groups):
+    return {"topics": [{"names": list(g)} for g in groups]}
+
+
+@override_settings(ANBUJANG_KEY=KEY, ANBUJANG_MODEL="fake-model", ANBUJANG_ROUTER_MODEL="fake-lite",
+                   ANBUJANG_QUIZ_ROOMS="owner")
+class QuizTests(TestCase):
+    def setUp(self):
+        from exam.models import Exam, Subject
+        from pestid.models import PestCourse, PestQuestion
+
+        self.room = Room.objects.create(name=FRIEND, reply_allowed=True)
+        Setting.objects.create(pk=1, owner_room=self.room)
+        self.exams = {n: Exam.objects.create(round_number=n) for n in (0, 9, 10, 12)}
+        self.subjects = {n: Subject.objects.create(name=n, code=i) for i, n in enumerate(quiz.SUBJECTS)}
+        course = PestCourse.objects.create(name="가")
+        for n in ("선녀벌레", "미국선녀벌레"):
+            PestQuestion.objects.create(course=course, name=n)
+        self.q9 = self.add(9, 39, "소나무재선충과 솔수염하늘소에 관한 설명으로 옳지 않은 것은?", [2])
+        self.q12 = self.add(12, 3, "재선충 설명으로 옳은 것은?", [1, 4])
+        self.q10 = self.add(10, 5, "매개충이 있는 것은?", [3], choice2="소나무 재선충병")
+        for target, value in (("anbujang.router.decide", None), ("anbujang.gemini.ask", gemini.Answer("답입니다.", 10, 5))):
+            patcher = patch(target, return_value=value)
+            setattr(self, target.rsplit(".", 1)[1], patcher.start())
+            self.addCleanup(patcher.stop)
+
+    def add(self, round_number, number, content, answer, subject="수목해충학", **kw):
+        from exam.models import Question
+
+        choices = {f"choice{n}": f"보기{n}" for n in range(1, 6)}
+        return Question.objects.create(**{
+            "exam": self.exams[round_number], "number": number, "content": content, "answer": answer,
+            "subject": self.subjects[subject], "choice_notes": {str(n): f"{n}번 까닭입니다." for n in range(1, 6)},
+            **choices, **kw,
+        })
+
+    def say(self, text, calls=None, status=200, room=FRIEND, is_group=False, **kw):
+        """calls 를 주면 제미나이가 그 함수를 부른 것으로 친다."""
+        self.decide.return_value = calls if calls is None else router.Decision(calls, 1, 7, 3)
+        self.count = getattr(self, "count", 0) + 1
+        body = {"client_id": f"q{self.count}", "room": room, "sender": room if not is_group else "박철수",
+                "text": text, "sent_at": 1798727000123, "is_group": is_group, **kw}
+        r = self.client.post(URL, json.dumps(body), content_type="application/json", headers={"X-Anbujang-Key": KEY})
+        self.assertEqual(r.status_code, status, r.content)
+        return r.json().get("reply")
+
+    def start(self):
+        return self.say("재선충 기출 뽑아 줘", {"find_questions": topics(["소나무재선충병", "재선충"])})
+
+    @patch("anbujang.views.RATE_LIMIT", 99)
+    def test_whole_round(self):
+        reply = self.start()
+        self.assertTrue(reply.startswith("재선충 기출이 3개 있습니다(9~12회)."), reply)
+        self.assertIn("[12회 3번 · 수목해충학 · 1/3]\n재선충 설명으로 옳은 것은?\n\n1. 보기1\n", reply)
+        message = Message.objects.get()
+        self.assertEqual((message.model_name, message.input_tokens, message.output_tokens), ("fake-lite", 7, 3))
+        self.decide.reset_mock()
+        # 정답이 여러 개면 그중 하나만 골라도 맞는다(사이트와 같다)
+        reply = self.say("4번")
+        self.assertIn("맞았습니다. 정답은 1번, 4번입니다", reply)
+        self.assertIn("4번(정답): 4번 까닭입니다.", reply)
+        self.assertIn("'다음'이라고 하시면", reply)
+        self.assertIn("[9회 39번", self.say("안부장, 다음 문제요"))  # 물음에 있는 것 먼저
+        reply = self.say("③")
+        self.assertIn("3번은 정답이 아닙니다. 정답은 2번입니다.", reply)
+        self.assertIn("3번: 3번 까닭입니다.\n\n2번(정답): 2번 까닭입니다.", reply)
+        self.assertIn("5번: 5번 까닭입니다.", self.say("해설"))
+        self.assertIn("[10회 5번", self.say("다음"))  # 보기에만 있는 것은 나중에
+        self.assertEqual(self.say("정답"), "정답은 3번입니다.\n\n3번(정답): 3번 까닭입니다.\n\n" + quiz.LAST_HINT)
+        self.assertEqual(self.say("다음"), quiz.LAST_HINT)
+        self.assertIn("10회 5번  매개충이", self.say("목록"))
+        self.assertIn("[9회 39번 · 수목해충학 · 2/3]", self.say("9회 39번 보여 줘"))
+        self.assertIn("마쳤습니다", self.say("그만"))
+        self.decide.assert_not_called()  # 짧은 말은 모두 제미나이 없이
+        self.ask.assert_not_called()
+        self.assertEqual(usage.used_today().count(), 1)
+        self.assertEqual(self.say("3번", {"talk": {}}), "답입니다.")  # 끝난 뒤에는 보통 대화
+
+    def test_gemini_never_writes_questions(self):
+        self.say("재선충 문제", {"find_questions": {**topics(["재선충"]), "content": "가짜 문제", "answer": 5}})
+        self.assertNotIn("가짜", Message.objects.get().reply)
+        self.ask.assert_not_called()
+
+    def test_only_owner_room(self):
+        Room.objects.create(name="친구", reply_allowed=True)
+        Room.objects.create(name="모임", is_group=True, reply_allowed=True)
+        self.start()
+        for where in ({"room": "친구"}, {"room": "모임", "is_group": True}):
+            self.assertEqual(self.say("안부장 3번", {"talk": {}}, **where), "답입니다.")
+            self.assertEqual(self.decide.call_args.args[2:4], (False, None))
+        with override_settings(ANBUJANG_QUIZ_ROOMS="direct"):
+            self.say("재선충 기출", {"find_questions": topics(["재선충"])}, room="친구")
+            self.assertEqual(self.say("안부장 3번", {"talk": {}}, room="모임", is_group=True), "답입니다.")
+        with override_settings(ANBUJANG_QUIZ_ROOMS="all"):
+            self.assertIn("[12회", self.say("재선충 기출", {"find_questions": topics(["재선충"])}, room="모임", is_group=True))
+        self.assertEqual(QuizState.objects.count(), 3)  # 방마다 따로
+
+    def test_ends_after_an_hour(self):
+        self.start()
+        QuizState.objects.update(updated_at=timezone.now() - timedelta(minutes=61))
+        self.assertEqual(self.say("3번", {"talk": {}}), "답입니다.")
+        self.assertIsNone(self.decide.call_args.args[3])
+
+    @patch("anbujang.views.RATE_LIMIT", 99)
+    def test_values_from_gemini_are_checked(self):
+        self.start()
+        for calls, expected in (
+            ({"answer_question": {"choices": [7]}}, "1번에서 5번 가운데"),
+            ({"answer_question": {"choices": "3"}}, "1번에서 5번 가운데"),
+            ({"answer_question": {}}, "1번에서 5번 가운데"),
+            ({"find_questions": {"rounds": [3]}}, "그 회차는 없습니다. 9~12회"),
+            ({"find_questions": {"rounds": [0]}}, "그 회차는 없습니다"),
+            ({"find_questions": {"rounds": "x", "topics": "y", "subject": "수학", "recent_rounds": "z"}}, "그 회차는 없습니다"),
+            ({"find_questions": {"number": 39}}, "몇 회 몇 번인지"),
+            ({"find_questions": {"rounds": [9], "number": 99}}, "9회 99번은 studynamu 에 없습니다"),
+            ({"find_questions": topics(["없는벌레"])}, "없는벌레 기출은 studynamu 에 없습니다(9~12회"),
+            ({"find_questions": {"topics": [{"names": 3}, 4, {"names": ["기출"]}], "subject": "수목해충학"}}, "수목해충학 기출에서 골라"),
+        ):
+            with self.subTest(calls=calls):
+                self.assertIn(expected, self.say("글", calls))
+
+    def test_wrong_values_do_not_lose_the_quiz(self):
+        self.start()
+        self.say("없는벌레 기출", {"find_questions": topics(["없는벌레"])})
+        self.assertIn("맞았습니다", self.say("1"))
+
+    def test_two_topics_and_filters(self):
+        two = {"find_questions": topics(["재선충"], ["매개충"])}
+        self.assertIn("재선충, 매개충 기출이 1개", self.say("재선충 매개충 기출", two))
+        self.assertIn("10~12회 재선충 기출이 2개 있습니다.", self.say("최근 재선충", {"find_questions": {**topics(["재선충"]), "recent_rounds": 2}}))
+        self.assertIn("9회 수목해충학 재선충 기출이 1개", self.say("재선충", {"find_questions": {
+            **topics(["재선충"]), "rounds": [9], "subject": "수목해충학"}}))
+
+    def test_similar_names_are_not_mixed(self):
+        self.add(9, 1, "미국선녀벌레의 월동태는?", [1])
+        ask = {"find_questions": topics(["선녀벌레"])}
+        self.assertIn("선녀벌레 기출은 studynamu 에 없습니다", self.say("선녀벌레 기출", ask))
+        self.add(9, 2, "선녀벌레와 미국선녀벌레의 차이는?", [1])
+        self.assertIn("기출이 1개", self.say("선녀벌레 기출", ask))
+        self.assertIn("미국선녀벌레 기출이 2개", self.say("미국선녀벌레 기출", {"find_questions": topics(["미국선녀벌레"])}))
+
+    def test_member_mock_questions_are_never_used(self):
+        self.add(0, 1, "모의고사 응애 문제", [1])
+        self.assertIn("없습니다", self.say("응애 기출", {"find_questions": topics(["응애"])}))
+        self.assertEqual(library.search("응애", "", [{"names": ["응애"]}]).sources, [])
+
+    def test_picture_questions_are_left_out(self):
+        self.add(9, 1, "응애 표<table><tr><td>1</td></tr></table>", [1])
+        self.assertIn("그림이나 표가 있는 문제뿐입니다. 사이트에서 9회 1번", self.say("응애", {"find_questions": topics(["응애"])}))
+        self.assertIn("카톡으로는 보여 드릴 수 없습니다", self.say("9회 1번", {"find_questions": {"rounds": [9], "number": 1}}))
+        self.add(9, 2, "응애는?", [1], image="questions/images/a.png")
+        self.add(9, 3, "응애 설명은?", [1])
+        self.assertIn("그림이나 표가 있는 2개는 뺐으니", self.say("응애", {"find_questions": topics(["응애"])}))
+
+    def test_all_answers_and_long_notes(self):
+        self.add(12, 9, "응애 문제", [1, 2, 3, 4, 5], choice_notes={str(n): "긴 설명입니다. " * 60 for n in range(1, 6)})
+        self.say("응애", {"find_questions": topics(["응애"])})
+        self.assertIn("맞았습니다. 모든 보기가 정답으로 처리된 문제입니다.", self.say("5번"))
+        reply = self.say("해설")
+        self.assertLessEqual(len(reply), quiz.MAX_REPLY)
+        self.assertIn("나머지 설명은 사이트 12회 9번에 있습니다", reply)
+
+    def test_choosing_several(self):
+        self.start()
+        self.assertIn("맞았습니다", self.say("1번하고 4번", {"answer_question": {"choices": [1, 4]}}))
+        self.say("다음")
+        self.assertIn("하나만 골라", self.say("2번하고 4번", {"answer_question": {"choices": [2, 4]}}))
+
+    def test_short_words_work_after_daily_limit(self):
+        self.start()
+        Setting.objects.update(daily_limit=1)
+        self.assertIn("맞았습니다", self.say("1번"))
+        from .views import LIMIT_REPLY
+
+        self.assertEqual(self.say("솔나방이 뭐야", {"look_up": topics(["솔나방"])}), LIMIT_REPLY)
+
+    def test_minute_limit_still_applies(self):
+        self.start()
+        for _ in range(9):
+            self.say("1번")
+        self.say("1번", status=429)
+
+    def test_same_request_twice_moves_once(self):
+        self.start()
+        first = self.say("다음")
+        self.count -= 1
+        self.assertEqual(self.say("다음"), first)
+        self.assertEqual(QuizState.objects.get().position, 1)
+
+    def test_when_routing_fails(self):
+        for text in ("재선충 기출 뽑아 줘", "해충 문제 하나 내 줘"):
+            self.assertIn("지금은 기출문제를 찾지 못했습니다", self.say(text))
+        self.ask.assert_not_called()
+        self.assertEqual(self.say("솔나방이 뭐야"), "답입니다.")
+
+    def test_ask_back(self):
+        self.assertEqual(self.say("솔나방", {"ask_back": {"question": "문제를 드릴까요? https://a.com"}}), "문제를 드릴까요?")
+        self.assertEqual(self.say("솔나방", {"ask_back": {"question": 3}}), "기출문제를 드릴까요, 아니면 설명해 드릴까요?")
+
+    def test_talk_gets_no_material_and_lookup_does(self):
+        from glossary.models import Term
+
+        Term.objects.create(word="뿌리썩음병", content="뿌리썩음병은 뿌리가 썩는 병입니다.")
+        self.say("뿌리가 썩는 병은 왜 생겨?", {"look_up": topics(["뿌리썩이병", "뿌리썩음병"])})
+        self.assertEqual(Message.objects.latest("pk").sources, ["용어 사전 뿌리썩음병"])
+        self.assertEqual(Message.objects.latest("pk").input_tokens, 17)
+        self.say("뿌리썩음병 이야기는 됐고 고마워", {"talk": {}})
+        self.assertEqual(self.ask.call_args.kwargs["material"], "")
+
+    def test_shortcut_words(self):
+        for text, expected in (
+            ("3", "answer_question"), ("3번이요", "answer_question"), ("안부장아 2번!", "answer_question"), ("다음 문제 주세요", "next_question"),
+            ("정답은?", "show_answer"), ("해설 좀", "show_explanation"), ("그만할래", "stop_quiz"), ("10회 5번", "find_questions"),
+            ("3번 같은데", None), ("다음 주에 봐", None), ("6번", None), ("설명해 줘 솔나방", None), ("12", None), ("", None),
+        ):
+            with self.subTest(text=text):
+                got = quiz.shortcut(text)
+                self.assertEqual(got and got[0], expected)
+
+    def test_panel_and_history_rooms(self):
+        self.client.force_login(get_user_model().objects.create_user("boss", is_staff=True))
+        self.assertContains(self.client.get(PANEL), "대표님 방에서만")
+
+
+class PickTests(PictureLinkTests):
+    """제미나이가 고른 이름으로 사진 찾기"""
+
+    def test_only_names_we_have(self):
+        for text, groups, expected in (
+            ("송충이 사진", [["솔나방", "송충이"]], ["솔나방"]),
+            ("솔나방이랑 매미나방", [["솔나방"], ["매미나방"], ["솔나방"]], ["솔나방", "매미나방"]),
+            ("장수솔나방 사진", [["솔나방"]], []), ("없는 것", [["없는벌레"]], []), ("값", [[3], []], []),
+        ):
+            with self.subTest(text=text):
+                found = pictures.pick(topics(*groups)["topics"], text)
+                self.assertEqual((found.asked, found.names), (True, expected))
+        self.assertEqual(pictures.pick("x", "글").names, [])
+
+
+@override_settings(GEMINI_API_KEY="fake", ANBUJANG_ROUTER_MODEL="lite", ANBUJANG_ROUTER_THINKING="minimal")
+class RouterTests(TestCase):
+    def decide(self, calls, *args, **kw):
+        reply = SimpleNamespace(
+            function_calls=[SimpleNamespace(name=n, args=a) for n, a in calls],
+            usage_metadata=SimpleNamespace(prompt_token_count=5, candidates_token_count=2, thoughts_token_count=None),
+        )
+        with patch("google.genai.models.Models.generate_content", return_value=reply) as call:
+            result = _decide(*args, **kw)
+        self.config = call.call_args.kwargs["config"]
+        self.contents = call.call_args.kwargs["contents"]
+        self.names = {f.name for f in self.config.tools[0].function_declarations}
+        return result
+
+    def test_only_allowed_functions(self):
+        d = self.decide([("find_questions", {}), ("talk", {})], "안녕")
+        self.assertEqual((d.calls, d.input_tokens, d.output_tokens), ({"talk": {}}, 5, 2))
+        self.assertEqual(self.names, {"look_up", "show_picture", "talk"})
+        self.assertNotIn("find_questions", self.config.system_instruction)
+        self.assertIsNone(self.decide([("find_questions", {})], "기출"))
+        self.decide([("talk", {})], "안녕", quiz_on=True)
+        self.assertEqual(self.names & {"find_questions", "answer_question"}, {"find_questions"})
+
+    def test_quiz_context_and_history(self):
+        from exam.models import Exam, Question, Subject
+
+        q = Question.objects.create(
+            exam=Exam.objects.create(round_number=9), subject=Subject.objects.create(name="수목해충학", code=1),
+            number=1, content="물음 {이상한} 글", answer=[1])
+        state = QuizState(question_ids=[q.pk], label="재선충{}")
+        history = [(f"물음{i}", "답" * 500) for i in range(6)]
+        self.decide([("next_question", None)], "하나 더", history, True, state, has_photo=True)
+        self.assertIn("answer_question", self.names)
+        self.assertIn("재선충{}", self.config.system_instruction)
+        self.assertIn("물음 {이상한} 글", self.config.system_instruction)
+        self.assertEqual(len(self.contents), 7)
+        self.assertLessEqual(max(len(c.parts[0].text) for c in self.contents), 230)
+        self.assertIn("사진을 보내 옴", self.contents[-1].parts[0].text)
+
+    def test_no_function_takes_a_room(self):
+        self.decide([("talk", {})], "안녕", [], True, QuizState(question_ids=[1]))
+        text = str([f.parameters_json_schema for f in self.config.tools[0].function_declarations])
+        self.assertNotIn("room", text)
+
+    def test_failure_is_none(self):
+        self.assertIsNone(self.decide([], "안녕"))
+        with patch("google.genai.models.Models.generate_content", side_effect=ValueError("secret")):
+            with self.assertLogs("anbujang.router") as logs:
+                self.assertIsNone(_decide("안녕"))
+        self.assertNotIn("secret", str(logs.output))

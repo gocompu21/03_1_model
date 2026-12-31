@@ -22,8 +22,8 @@ from django.utils.crypto import constant_time_compare
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 
-from . import gemini, library, photos, pictures, usage
-from .models import Message, PhotoLink, Room, Setting
+from . import gemini, library, photos, pictures, quiz, router, usage
+from .models import Message, PhotoLink, QuizState, Room, Setting
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +40,10 @@ MAX_RUNNING = 2  # 워커 3개 중 하나는 늘 사이트 몫으로 남긴다
 STALE_AFTER = timedelta(seconds=60)  # 이보다 오래된 '만드는 중'은 끊긴 것으로 본다
 MAX_ATTEMPTS = 3  # 실패한 글 하나를 다시 물어보는 횟수
 HISTORY_TURNS = 6
+ANSWER_WITHIN = 28  # 초. 폰 앱은 30초까지 기다린다
 GROUP_PHOTO_REPLY = "사진 링크는 1:1 방에서만 보내 드립니다."
+ASK_BACK = "기출문제를 드릴까요, 아니면 설명해 드릴까요?"
+QUIZ_FAILED = "지금은 기출문제를 찾지 못했습니다. 잠시 뒤에 다시 말씀해 주세요."
 LIMIT_REPLY = "오늘 답할 수 있는 양을 다 썼습니다. 내일 다시 불러 주세요."
 
 
@@ -292,7 +295,9 @@ def _receive(room, data):
         recent = Message.objects.filter(room=room, started_at__gt=now - RATE_WINDOW)
         if recent.count() >= RATE_LIMIT:
             raise ApiError(429, "rate_limited")
-        if usage.used_today().exclude(
+        # 풀던 문제에 '3번', '다음'이라고 한 글은 제미나이를 쓰지 않아 상한에 걸리지 않는다
+        free = data["image"] is None and _quiz_shortcut(room, setting, data["text"])
+        if not free and usage.used_today().exclude(
             client_id=data["client_id"]
         ).count() >= setting.daily_limit:
             return _save_limited(room, data, message, now), False
@@ -365,15 +370,15 @@ def _answer(message, image=None, jpeg=None):
         if jpeg:
             message.photo = photos.store(message.room, image["client_id"], jpeg)
             message.save(update_fields=["photo"])
-        items = _make_reply(message, jpeg)
+        items, state = _make_reply(message, jpeg, started)
         message.status = Message.Status.DONE
     except Exception as e:
         code = e.code if isinstance(e, gemini.GeminiError) else "internal"
         message.error_code = code[:50]
         message.status = Message.Status.FAILED
-        items = []
+        items, state = [], None
     message.elapsed_ms = int((time.monotonic() - started) * 1000)
-    _save_result(message, items)
+    _save_result(message, items, state)
     if message.status == Message.Status.FAILED:
         logger.warning(
             "anbujang: 답 만들기 실패 id=%s code=%s", message.pk, message.error_code
@@ -381,25 +386,73 @@ def _answer(message, image=None, jpeg=None):
         raise ApiError(502, "ai_failed")
 
 
-def _make_reply(message, jpeg):
-    """message 에 답을 채운다(저장은 하지 않는다). 링크로 붙일 사진들을 돌려준다."""
+def _quiz_shortcut(room, setting, text):
+    """풀던 문제가 있고 뜻이 하나뿐인 짧은 말이면 (풀던 문제, 할 일, 값)."""
+    if not quiz.allowed(room, setting.is_owner(room)):
+        return None
+    state = quiz.active(room)
+    short = state and quiz.shortcut(text)
+    return (state, *short) if short else None
+
+
+def _make_reply(message, jpeg, started):
+    """message 에 답을 채운다(저장은 하지 않는다). (링크로 붙일 사진들, 풀던 문제의 새 상태)"""
+    room, text = message.room, message.text
+    setting = Setting.load()
+    is_owner = setting.is_owner(room)
+    short = None if jpeg else _quiz_shortcut(room, setting, text)
+    if short:
+        state, name, args = short
+        message.reply, state = quiz.act(room, state, name, args, text)
+        message.model_name = ""
+        return [], state
+
     earlier = _history(message)
     previous = earlier[-1].text if earlier else ""
     history = [
         (_said(m) + ("\n(사진을 함께 보냄)" if m.photo_id else ""), m.reply)
         for m in earlier
     ]
-    found = pictures.find(message.text, previous, has_photo=jpeg is not None)
-    if found.asked and message.room.is_group and not settings.ANBUJANG_GROUP_PHOTO_LINKS:
-        # 제미나이에 묻지 않고 정한 말로만 답한다. 링크도 만들지 않는다
+    quiz_on = quiz.allowed(room, is_owner)
+    state = quiz.active(room) if quiz_on else None
+    decision = router.decide(_said(message), history, quiz_on, state, has_photo=jpeg is not None)
+    calls = decision.calls if decision else {}
+
+    for name, args in calls.items():
+        if name in router.QUIZ_CALLS:
+            _routed_only(message, decision)
+            message.reply, state = quiz.act(room, state, name, args, text)
+            return [], state
+    if "ask_back" in calls:
+        _routed_only(message, decision)
+        question = calls["ask_back"].get("question")
+        message.reply = gemini.clean_reply(question if isinstance(question, str) else "")[:150] or ASK_BACK
+        return [], None
+    if decision is None and quiz_on and quiz.ABOUT_QUIZ.search(text):
+        message.reply = QUIZ_FAILED  # 지어낸 문제가 나가지 않게 여기서 멈춘다
+        return [], None
+
+    topics = None
+    if decision:
+        found = pictures.Found()
+        if "show_picture" in calls:
+            found = pictures.pick(calls["show_picture"].get("topics"), text)
+        topics = (calls.get("look_up") or calls.get("show_picture") or {}).get("topics")
+    else:
+        found = pictures.find(text, previous, has_photo=jpeg is not None)
+    if found.asked and room.is_group and not settings.ANBUJANG_GROUP_PHOTO_LINKS:
+        # 정한 말로만 답한다. 링크도 만들지 않는다
         message.reply = GROUP_PHOTO_REPLY
         message.model_name = ""
-        return []
-    material = library.search(message.text, previous)
+        if decision:
+            _routed_only(message, decision)
+        return [], None
+
+    # 보통 대화라고 판단했으면 자료를 찾지 않는다
+    material = library.Material() if decision and not topics else library.search(text, previous, topics)
     message.sources = material.sources
     message.search_ms = material.ms
-    room = message.room
-    is_owner = Setting.load().is_owner(room)
+    left = ANSWER_WITHIN - (time.monotonic() - started)
     answer = gemini.ask(
         _said(message),
         history,
@@ -409,11 +462,26 @@ def _make_reply(message, jpeg):
         pictures=found.names if found.asked else None,
         is_owner=is_owner,
         name="" if is_owner or room.is_group else room.name,
+        timeout=max(10, min(settings.ANBUJANG_TIMEOUT, left)),
     )
     message.reply = answer.text
     message.input_tokens = answer.input_tokens
     message.output_tokens = answer.output_tokens
-    return found.items
+    if decision:
+        _count_tokens(message, decision)
+    return found.items, None
+
+
+def _routed_only(message, decision):
+    """답은 서버가 적고 제미나이는 뜻만 판단한 글"""
+    message.model_name = settings.ANBUJANG_ROUTER_MODEL
+    _count_tokens(message, decision)
+
+
+def _count_tokens(message, decision):
+    """뜻을 판단하는 데 쓴 토큰도 이 글의 사용량에 더한다."""
+    message.input_tokens = (message.input_tokens or 0) + decision.input_tokens
+    message.output_tokens = (message.output_tokens or 0) + decision.output_tokens
 
 
 RESULT_FIELDS = (
@@ -422,7 +490,7 @@ RESULT_FIELDS = (
 )
 
 
-def _save_result(message, items):
+def _save_result(message, items, state=None):
     """아직 내 차례일 때만 저장한다.
 
     STALE_AFTER 가 지나 같은 글을 다른 요청이 다시 맡았으면 attempts 가 올라가 있다.
@@ -434,6 +502,11 @@ def _save_result(message, items):
         mine = Message.objects.filter(
             pk=message.pk, attempts=message.attempts, status=Message.Status.PENDING
         ).update(**{name: getattr(message, name) for name in RESULT_FIELDS})
+        if mine and state:
+            QuizState.objects.update_or_create(room=message.room, defaults={
+                "question_ids": state.question_ids, "position": state.position,
+                "answered": state.answered, "label": state.label, "updated_at": timezone.now(),
+            })
         if mine and items:
             PhotoLink.objects.create(message=message, items=items)
     if not mine:

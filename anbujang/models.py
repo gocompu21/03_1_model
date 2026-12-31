@@ -200,6 +200,23 @@ class Message(models.Model):
         return f"{self.reply}\n\n{link.title}\n{link.url}"
 
 
+class QuizState(models.Model):
+    """그 방에서 풀던 기출문제. 방마다 한 줄."""
+
+    room = models.OneToOneField(
+        Room, on_delete=models.CASCADE, related_name="quiz", verbose_name="방"
+    )
+    question_ids = models.JSONField("문제들", default=list)
+    position = models.PositiveIntegerField("몇 번째", default=0)
+    answered = models.BooleanField("답함", default=False)
+    label = models.CharField("주제", max_length=100, blank=True)
+    updated_at = models.DateTimeField("마지막으로 푼 시각", default=timezone.now)
+
+    class Meta:
+        verbose_name = "풀던 문제"
+        verbose_name_plural = "풀던 문제"
+
+
 LINK_DAYS = 30
 
 
