@@ -46,6 +46,9 @@
         .card > h2 { margin-bottom: 14px; padding-bottom: 10px; border-bottom: 2px solid #d8f3dc; }
         .hint { color: #5c6b63; font-size: 0.95rem; }
 
+        .more { display: inline-block; margin-top: 10px; padding: 10px 18px; border-radius: 8px; background: #2d6a4f; color: white; text-decoration: none; font-weight: 600; }
+        .more:hover { background: #1b4332; }
+
         /* 하루 상한 */
         .quota { font-size: 1.35rem; font-weight: 700; color: #1b4332; margin-bottom: 6px; }
         .quota .empty { color: #c53030; }
@@ -212,7 +215,8 @@
                 <ul>
                     <li><strong>이 서버에 저장:</strong> 방 이름, 보낸 사람, 글과 그 답, 시각, 사용량. <strong>켜진 1:1 방에서 온 글은 '안부장'을 부르지 않아도 모두 저장되고 구글로 넘어갑니다.</strong> 단톡방은 '안부장'을 부른 글만입니다. 저절로 지워지지 않습니다.</li>
                     <li><strong>구글 제미나이로 보냄:</strong> 위에서 저장한 그 글과, 같은 방에서 바로 앞에 주고받은 글과 답 {{ history_turns }}번까지, 그리고 studynamu에서 찾은 관련 글(용어 사전, 기본서, 기출문제). 회원 정보와 회원의 질문 기록은 찾지도 넘기지도 않습니다. 방 이름은 보내지 않습니다. 보낸 사람 이름은 대표님 방에서는 보내지 않습니다. 그 밖의 1:1 방에서는 이름을 부르려고(그림 글자나 숫자가 든 이름은 빼고), 단톡방에서는 누구 글인지 알 수 있게 함께 보냅니다.</li>
-                    <li>켜진 방에서 답할 글과 함께 온 <strong>사진</strong>도 이 서버에 저장되고 구글 제미나이로 넘어갑니다. 찍은 곳 같은 숨은 정보는 지우고 저장하며, 관리자만 이 화면에서 볼 수 있습니다. 지금은 저절로 지워지지 않습니다.</li>
+                    <li>켜진 방에서 답할 글과 함께 온 <strong>사진</strong>도 이 서버에 저장되고 구글 제미나이로 넘어갑니다. 찍은 곳 같은 숨은 정보는 지우고 저장하며, 관리자만 볼 수 있습니다. 저절로 지워지지 않습니다.</li>
+                    <li><strong>대표님 방에 보내신 사진은 글이 없어도 모두 이 서버에 저장됩니다.</strong> 구글로는 사진을 두고 물으실 때만 넘어갑니다. 다른 방에 글 없이 온 사진은 받지 않습니다.</li>
                     <li><strong>사진 링크:</strong> 링크 페이지에는 studynamu 사진과 이름, 짧은 설명만 나옵니다. 보내 주신 사진이나 나눈 대화는 나오지 않습니다.</li>
                     <li><strong>카톡 알림이 온 방의 이름(1:1은 친구 이름)</strong>과 종류, 마지막 알림 시각도 이 서버에 저장됩니다. 꺼진 방의 글 내용은 저장하지도 구글로 보내지도 않습니다.</li>
                     <li>비밀번호나 계좌번호 같은 것은 적지 말아 주세요.</li>
@@ -232,6 +236,12 @@
                 });
             })();
         </script>
+
+        <section class="card">
+            <h2>받은 사진</h2>
+            {% include "anbujang/_photo_space.html" %}
+            <p><a class="more" href="{% url 'anbujang_panel:photo_list' %}">받은 사진 모아 보기</a></p>
+        </section>
 
         <section class="card">
             <h2>방별 답장</h2>
@@ -308,7 +318,7 @@
             </dialog>
 
             <h3 class="list-title">대표님 방</h3>
-            <p class="hint">이 방에서만 '대표님'이라 부릅니다. 다른 1:1 방에서는 '홍길동님'처럼 이름으로 부르고, 별명이나 그림 글자라 부르기 어색하면 호칭 없이 답합니다.{% if not owner_room %} <strong>지금은 정해져 있지 않아 모두 이름으로 부릅니다.</strong>{% endif %}</p>
+            <p class="hint">이 방에서만 '대표님'이라 부르고, 이 방에 온 사진은 글이 없어도 모두 저장합니다. 다른 1:1 방에서는 '홍길동님'처럼 이름으로 부르고, 별명이나 그림 글자라 부르기 어색하면 호칭 없이 답합니다.{% if not owner_room %} <strong>지금은 정해져 있지 않아 모두 이름으로 부릅니다.</strong>{% endif %}</p>
             <form class="limit-form" method="post" action="{% url 'anbujang_panel:save_owner' %}">
                 {% csrf_token %}
                 <label for="owner_room">대표님 방</label>
@@ -497,7 +507,7 @@
                     {% if m.elapsed_ms is not None %}<span>{{ m.seconds }}초 걸림</span>{% endif %}
                     {% if m.error_code %}<span>오류 코드 {{ m.error_code }}</span>{% endif %}
                 </div>
-                <div class="bubble"><b>{{ m.sender }}</b>{% if m.photo %}{% if m.photo.file %}<a class="photo" href="{% url 'anbujang_panel:photo' m.photo.pk %}" target="_blank"><img src="{% url 'anbujang_panel:photo' m.photo.pk %}" alt="함께 보낸 사진. 누르면 크게 보입니다" loading="lazy"></a>{% else %}<span class="hint">(사진은 보관 기간이 지나 지웠습니다)</span>
+                <div class="bubble"><b>{{ m.sender }}</b>{% if m.photo %}{% if m.photo.file %}<a class="photo" href="{% url 'anbujang_panel:photo' m.photo.pk %}" target="_blank"><img src="{% url 'anbujang_panel:photo' m.photo.pk %}" alt="함께 보낸 사진. 누르면 크게 보입니다" loading="lazy"></a>{% else %}<span class="hint">(사진 파일이 없습니다)</span>
 {% endif %}{% endif %}{{ m.text }}</div>
                 {% if m.reply %}<div class="bubble"><b>안부장</b>{{ m.reply }}</div>{% endif %}
                 {% if m.photo_link %}<p class="hint">보낸 사진 링크: {% if m.photo_link.is_open %}<a href="{{ m.photo_link.url }}" target="_blank" rel="noopener">{{ m.photo_link.title }}</a> ({{ m.photo_link.expires_at|date:"n월 j일" }}에 닫힘){% else %}{{ m.photo_link.title }} (기간이 지나 닫힘){% endif %}</p>{% endif %}

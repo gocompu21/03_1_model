@@ -1,0 +1,118 @@
+{# .shot 단추를 누르면 안의 사진을 크게 보여 준다. 큰 사진이 따로 있으면 단추의 data-full #}
+<style>
+.lightbox{position:fixed;inset:0;background:rgba(0,0,0,.93);display:none;align-items:center;justify-content:center;overflow:hidden;z-index:10;touch-action:none}
+.lightbox.open{display:flex}
+.lightbox-img{max-width:100vw;max-height:100vh;max-height:100dvh;touch-action:none;will-change:transform;transform-origin:center center;user-select:none;-webkit-user-drag:none;cursor:grab}
+.lightbox-img.animating{transition:transform .25s ease-out}
+.lightbox .close{position:fixed;top:12px;right:12px;width:48px;height:48px;border:0;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;font-size:28px;line-height:1;cursor:pointer}
+@media (prefers-reduced-motion:reduce){.lightbox-img.animating{transition:none}}
+.lightbox .close:focus-visible{outline:3px solid #7ed6a0;outline-offset:3px}
+</style>
+<div class="lightbox" role="dialog" aria-modal="true" aria-label="사진 크게 보기">
+    <img class="lightbox-img" alt="" draggable="false">
+    <button type="button" class="close" aria-label="닫기">&times;</button>
+</div>
+<script>
+(function () {
+    const box = document.querySelector('.lightbox'), img = box.querySelector('img');
+    const closeButton = box.querySelector('.close');
+    let scale = 1, x = 0, y = 0, opener = null;
+    let isPinching = false, isPanning = false, moved = false, onEmpty = false;
+    let startDistance = 0, startScale = 1, lastX = 0, lastY = 0;
+    let lastTap = 0, tapX = 0, tapY = 0, lastTouch = 0;
+
+    function draw() {
+        // 화면 밖으로 나간 만큼만 옮길 수 있다
+        const maxX = Math.max(0, (img.offsetWidth * scale - innerWidth) / 2) / scale;
+        const maxY = Math.max(0, (img.offsetHeight * scale - innerHeight) / 2) / scale;
+        x = Math.min(Math.max(x, -maxX), maxX);
+        y = Math.min(Math.max(y, -maxY), maxY);
+        img.style.transform = `scale(${scale}) translate(${x}px, ${y}px)`;
+    }
+    function reset() { scale = 1; x = y = 0; isPinching = isPanning = false; img.classList.remove('animating'); draw(); }
+    function open(button) {
+        opener = button;
+        const small = button.querySelector('img');
+        img.src = button.dataset.full || small.src; img.alt = small.alt;
+        box.classList.add('open');
+        document.body.style.overflow = 'hidden';
+        reset();
+        closeButton.focus();
+    }
+    function close() {
+        box.classList.remove('open');
+        document.body.style.overflow = '';
+        if (opener) opener.focus();
+    }
+    // 누른 자리를 가운데 두고 2.5배, 다시 누르면 원래대로
+    function toggle(px, py) {
+        img.classList.add('animating');
+        if (scale > 1) { scale = 1; x = y = 0; }
+        else { scale = 2.5; x = innerWidth / 2 - px; y = innerHeight / 2 - py; }
+        draw();
+    }
+    const distance = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    function grab(point) { isPanning = scale > 1; lastX = point.clientX; lastY = point.clientY; }
+    function drag(point) {
+        x += (point.clientX - lastX) / scale; y += (point.clientY - lastY) / scale;
+        lastX = point.clientX; lastY = point.clientY; draw();
+    }
+
+    document.querySelectorAll('.shot').forEach(b => b.addEventListener('click', () => open(b)));
+    closeButton.addEventListener('click', close);
+    box.addEventListener('click', e => { if (e.target === box) close(); });
+    document.addEventListener('keydown', e => {
+        if (!box.classList.contains('open')) return;
+        if (e.key === 'Escape') close();
+        if (e.key === 'Tab') { e.preventDefault(); closeButton.focus(); }
+    });
+
+    // 사진 밖 검은 여백에서 시작한 손짓도 받는다
+    box.addEventListener('touchstart', e => {
+        if (e.target === closeButton) return;
+        e.preventDefault();
+        lastTouch = Date.now();
+        img.classList.remove('animating');
+        if (e.touches.length === 2) {
+            isPinching = true; isPanning = false; moved = true;
+            startDistance = Math.max(distance(e.touches), 1); startScale = scale;
+        } else if (e.touches.length === 1) {
+            moved = false; onEmpty = e.target === box; tapX = e.touches[0].clientX; tapY = e.touches[0].clientY;
+            grab(e.touches[0]);
+        }
+    }, { passive: false });
+    box.addEventListener('touchmove', e => {
+        e.preventDefault();
+        if (isPinching && e.touches.length === 2) {
+            scale = Math.min(Math.max(startScale * distance(e.touches) / startDistance, 1), 5);
+            draw();
+        } else if (e.touches.length === 1) {
+            const t = e.touches[0];
+            if (Math.hypot(t.clientX - tapX, t.clientY - tapY) > 10) moved = true;
+            if (isPanning) drag(t);
+        }
+    }, { passive: false });
+    box.addEventListener('touchend', e => {
+        if (e.target === closeButton) return;
+        e.preventDefault();
+        if (e.touches.length === 1) { isPinching = false; grab(e.touches[0]); return; }  // 두 손가락 → 한 손가락
+        if (e.touches.length) return;
+        isPinching = isPanning = false;
+        if (moved) { lastTap = 0; return; }
+        if (onEmpty) { close(); return; }
+        const now = Date.now();
+        if (now - lastTap < 300) { toggle(tapX, tapY); lastTap = 0; } else lastTap = now;
+    }, { passive: false });
+    box.addEventListener('touchcancel', () => { isPinching = isPanning = false; });
+
+    img.addEventListener('dblclick', e => { if (Date.now() - lastTouch > 600) toggle(e.clientX, e.clientY); });
+    img.addEventListener('mousedown', e => { e.preventDefault(); img.classList.remove('animating'); grab(e); });
+    addEventListener('mousemove', e => { if (isPanning) drag(e); });
+    addEventListener('mouseup', () => { isPanning = false; });
+    box.addEventListener('wheel', e => {
+        e.preventDefault(); img.classList.remove('animating');
+        scale = Math.min(Math.max(scale * (e.deltaY < 0 ? 1.15 : 1 / 1.15), 1), 5); draw();
+    }, { passive: false });
+    addEventListener('resize', draw);
+})();
+</script>

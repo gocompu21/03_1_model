@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>받은 사진 - 안부장 카톡</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f0f7f4;color:#333;font-family:'Noto Sans KR','Malgun Gothic',sans-serif;line-height:1.6;word-break:keep-all;overflow-wrap:anywhere}
+main{max-width:1100px;margin:0 auto;padding:20px 16px 40px}
+h1{color:#2d6a4f;font-size:1.6rem;margin:14px 0 6px}
+a{color:#2d6a4f}
+.back,.pages a{display:inline-block;padding:10px 16px;border-radius:8px;background:#2d6a4f;color:#fff;text-decoration:none}
+.hint{color:#5c6b63}
+.warn{color:#9b2c2c;font-weight:600}
+.grid{list-style:none;margin:18px 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}
+.grid li{background:#fff;border-radius:10px;padding:8px;box-shadow:0 2px 8px rgba(0,0,0,.07);font-size:.95rem}
+.shot{display:block;width:100%;padding:0;border:0;background:none;cursor:zoom-in}
+.shot img{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;background:#e6eae3}
+.shot:focus-visible{outline:3px solid #2d6a4f;outline-offset:2px}
+.what{display:block;margin-top:6px}
+.save{display:inline-block;padding:8px 0}
+.pages{display:flex;align-items:center;justify-content:center;gap:16px}
+</style>
+</head>
+<body>
+<main>
+    <a class="back" href="{% url 'anbujang_panel:index' %}">안부장 카톡으로</a>
+    <h1>받은 사진</h1>
+    {% include "anbujang/_photo_space.html" %}
+    <p class="hint">새로 받은 것부터 보입니다. 누르면 크게 볼 수 있습니다. 저절로 지워지지 않습니다.</p>
+    <ul class="grid">
+        {% for p in page %}
+        <li>
+            <button type="button" class="shot" data-full="{% url 'anbujang_panel:photo' p.pk %}" aria-label="{{ p.created_at|date:'n월 j일 H:i' }} {{ p.sender }} 사진 크게 보기"><img src="{% url 'anbujang_panel:photo_small' p.pk %}" alt="{{ p.sender }} 님이 보낸 사진" loading="lazy"></button>
+            <span class="what">{{ p.sent_at|default:p.created_at|date:"Y-m-d H:i" }}</span>
+            <strong>{{ p.room.name }}</strong> <span class="hint">{% if p.room.is_group %}단톡방{% if p.sender %} · {{ p.sender }}{% endif %}{% else %}1:1{% endif %}</span><br>
+            <a class="save" href="{% url 'anbujang_panel:photo' p.pk %}?download=1">내려받기</a>
+        </li>
+        {% empty %}
+        <li>아직 받은 사진이 없습니다.</li>
+        {% endfor %}
+    </ul>
+    {% if page.paginator.num_pages > 1 %}
+    <nav class="pages" aria-label="쪽 넘기기">
+        {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">이전</a>{% endif %}
+        <span>{{ page.number }} / {{ page.paginator.num_pages }}</span>
+        {% if page.has_next %}<a href="?page={{ page.next_page_number }}">다음</a>{% endif %}
+    </nav>
+    {% endif %}
+</main>
+{% include "anbujang/_lightbox.html" %}
+</body>
+</html>

@@ -10,7 +10,6 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
-from django.core.management import call_command
 from django.db import connection
 from django.test import Client, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
@@ -192,16 +191,16 @@ class MessagesApiTests(TestCase):
         r = self.seen([
             {"name": "모임방", "is_group": True, "enabled": True, "reply_allowed": True, "text": "비밀"},
             {"name": "모임방", "is_group": True},
-            {"name": FRIEND, "is_group": False, "enabled": False},
-            {"name": "꺼진방", "is_group": True, "enabled": True},
+            {"name": FRIEND, "is_group": False, "enabled": False, "save_photos": False},
+            {"name": "꺼진방", "is_group": True, "enabled": True, "save_photos": False},
             {"name": "숨긴방", "is_group": True},
             {"name": "가" * 101, "is_group": True},
         ])
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()["rooms"], [
-            {"name": FRIEND, "is_group": False, "enabled": True},
-            {"name": "꺼진방", "is_group": True, "enabled": False},
-            {"name": "모임방", "is_group": True, "enabled": False},
+            {"name": FRIEND, "is_group": False, "enabled": True, "save_photos": False},
+            {"name": "꺼진방", "is_group": True, "enabled": False, "save_photos": False},
+            {"name": "모임방", "is_group": True, "enabled": False, "save_photos": False},
         ])
         new = Room.objects.get(name="모임방")
         self.assertEqual((new.is_new, new.auto_added, new.reply_allowed), (True, True, False))
@@ -286,8 +285,8 @@ class MessagesApiTests(TestCase):
         r = self.client.get(url, headers={"X-Anbujang-Key": KEY})
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json(), {"ok": True, "notify_room": None, "rooms": [
-            {"name": FRIEND, "is_group": False, "enabled": True},
-            {"name": "모임방", "is_group": True, "enabled": False},
+            {"name": FRIEND, "is_group": False, "enabled": True, "save_photos": False},
+            {"name": "모임방", "is_group": True, "enabled": False, "save_photos": False},
         ]})
         self.assertEqual(self.client.post(url, headers={"X-Anbujang-Key": KEY}).status_code, 405)
 
@@ -435,23 +434,156 @@ class PhotoTests(MessagesApiTests):
             os.remove(path)
         self.assertEqual(staff.get(url).status_code, 404)
 
-    def test_delete_old_photos(self):
+    def own(self):
+        """이 방을 대표님 방으로"""
+        Setting.objects.update_or_create(pk=1, defaults={"owner_room": self.room})
+
+    def send_photo(self, key=KEY, **kw):
+        body = {"room": FRIEND, "sender": FRIEND, "is_group": False,
+                "sent_at": 1798727000123, "image": self.image(), **kw}
+        return self.client.post("/api/anbujang/photos/", json.dumps(body),
+                                content_type="application/json", headers={"X-Anbujang-Key": key})
+
+    def staff(self):
+        c = Client()
+        c.force_login(get_user_model().objects.create_user("staff9", password="x", is_staff=True))
+        return c
+
+    def test_photo_alone_is_only_saved(self):
+        self.own()
+        r = self.send_photo()
+        photo = Photo.objects.get()
+        self.assertEqual((r.status_code, r.json()), (200, {"ok": True, "photo_id": photo.pk}))
+        self.assertEqual((photo.sender, photo.sent_at.microsecond), (FRIEND, 123000))
+        self.assertEqual(photo.size, os.path.getsize(self.files()[0]))
+        self.ask.assert_not_called()
+        self.assertEqual((Message.objects.count(), usage.used_today().count()), (0, 0))
+        # 다시 보내도 한 번만
+        self.assertEqual(self.send_photo().json()["photo_id"], photo.pk)
+        self.assertEqual((Photo.objects.count(), len(self.files())), (1, 1))
+        # 뒤에 같은 사진으로 물으면 저장된 것을 그대로 쓴다
+        self.post(image=self.image(picture((200, 100))))
+        self.assertEqual(Message.objects.get().photo, photo)
+        self.assertEqual(self.ask.call_args.kwargs["photo"], photos.read(photo))
+        self.assertEqual((Photo.objects.count(), len(self.files())), (1, 1))
+
+    def test_photo_alone_only_from_owner_room(self):
+        self.assertError(self.send_photo(), 403, "room_not_allowed")  # 대표님 방을 정하기 전
+        self.own()
+        Room.objects.create(name="친구", reply_allowed=True)
+        Room.objects.create(name="모임", is_group=True, reply_allowed=True)
+        for kw in ({"room": "친구", "sender": "친구"}, {"room": "모임", "is_group": True},
+                   {"sender": "다른사람"}, {"room": "없는방", "sender": "없는방"}):
+            with self.subTest(kw):
+                self.assertError(self.send_photo(**kw), 403, "room_not_allowed")
+        for change in ({"reply_allowed": False}, {"reply_allowed": True, "deleted_at": timezone.now()}):
+            Room.objects.filter(pk=self.room.pk).update(**change)
+            self.assertError(self.send_photo(), 403, "room_not_allowed")
+        self.assertEqual((Photo.objects.count(), self.files()), (0, []))
+
+    def test_photo_alone_bad_requests(self):
+        self.own()
+        self.assertError(self.send_photo(key="wrong"), 401, "unauthorized")
+        self.assertEqual(self.client.get("/api/anbujang/photos/").status_code, 405)
+        for kw, code in (
+            ({"image": None}, "invalid_image"), ({"image": self.image(b"hello")}, "invalid_image"),
+            ({"image": self.image(mime="image/gif")}, "invalid_image"),
+            ({"image": self.image(picture() + b"0" * photos.MAX_BYTES)}, "invalid_image"),
+            ({"sent_at": "x"}, "invalid_sent_at"), ({"is_group": 0}, "invalid_is_group"),
+        ):
+            with self.subTest(code=code):
+                self.assertError(self.send_photo(**kw), 400, code)
+        self.assertEqual((Photo.objects.count(), self.files()), (0, []))
+
+    def test_photo_alone_rate_is_separate(self):
+        self.own()
+        Setting.objects.update(daily_limit=1)
+        self.add(1)  # 하루 질문 상한이 다 차도 사진은 받는다
+        for i in range(30):
+            self.assertEqual(self.send_photo(image=self.image(client_id=f"m{i}")).status_code, 200)
+        self.assertError(self.send_photo(image=self.image(client_id="m30")), 429, "rate_limited")
+        self.assertEqual(self.send_photo(image=self.image(client_id="m0")).status_code, 200)  # 이미 받은 것
+        Photo.objects.update(created_at=timezone.now() - timedelta(seconds=61))
+        self.assertEqual(self.send_photo(image=self.image(client_id="m30")).status_code, 200)
+
+    def test_owner_photo_is_kept_even_when_not_answered(self):
+        self.own()
+        Setting.objects.update(daily_limit=1)
+        self.add(1)
+        self.assertEqual(self.post(image=self.image()).status_code, 200)  # 상한 안내
+        self.ask.assert_not_called()
+        self.assertEqual((Photo.objects.count(), len(self.files())), (1, 1))
+
+    def test_rooms_say_where_photos_are_saved(self):
+        Room.objects.create(name="친구", reply_allowed=True)
+
+        def flags():
+            r = self.client.get("/api/anbujang/rooms/", headers={"X-Anbujang-Key": KEY})
+            return {x["name"]: x["save_photos"] for x in r.json()["rooms"]}
+
+        self.assertEqual(flags(), {FRIEND: False, "친구": False})
+        self.own()
+        self.assertEqual(flags(), {FRIEND: True, "친구": False})
+        Room.objects.filter(pk=self.room.pk).update(reply_allowed=False)
+        self.assertEqual(flags()[FRIEND], False)
+
+    def test_photo_list(self):
+        from PIL import Image
+
+        self.own()
+        for i in range(25):
+            self.send_photo(image=self.image(client_id=f"m{i}"))
+        newest = Photo.objects.order_by("-pk").first()
+        url = f"{PANEL}photos/"
+        plain = Client()
+        plain.force_login(get_user_model().objects.create_user("plain9", password="x"))
+        for c in (Client(), plain):
+            for path in (url, f"{url}{newest.pk}/", f"{url}{newest.pk}/small/"):
+                self.assertEqual(c.get(path).status_code, 302)
+        staff = self.staff()
+        r = staff.get(url)
+        self.assertContains(r, "25장")
+        self.assertContains(r, "서버 디스크 여유")
+        self.assertIn("no-store", r["Cache-Control"])
+        self.assertEqual(r.context["page"][0], newest)
+        self.assertEqual((len(r.context["page"]), len(staff.get(url + "?page=2").context["page"])), (24, 1))
+        self.assertContains(staff.get(PANEL), "25장")
+        r = staff.get(f"{url}{newest.pk}/small/")
+        with Image.open(io.BytesIO(b"".join(r.streaming_content))) as image:
+            self.assertEqual(max(image.size), 320)
+        r.close()
+        staff.get(f"{url}{newest.pk}/small/").close()
+        self.assertEqual(len(self.files()), 26)  # 작은 그림은 한 번만 만든다
+        r = staff.get(f"{url}{newest.pk}/?download=1")
+        self.assertIn("attachment", r["Content-Disposition"])
+        r.close()
+        for path in self.files():
+            os.remove(path)
+        self.assertEqual(staff.get(f"{url}{newest.pk}/small/").status_code, 404)
+
+    def test_low_disk_warning(self):
+        staff = self.staff()
+        with patch("anbujang.photos.disk", return_value=(5 * 1024**3, 81)):
+            self.assertNotContains(staff.get(PANEL), "얼마 남지 않았습니다")
+        with patch("anbujang.photos.disk", return_value=(500 * 1024**2, 98)):
+            self.assertContains(staff.get(PANEL), "얼마 남지 않았습니다")
+
+    def test_nothing_deletes_photos(self):
+        from django.core.management import get_commands
+
+        self.assertNotIn("anbujang_delete_old_photos", get_commands())
+
+    def test_details_filled_for_earlier_photos(self):
+        from importlib import import_module
+
+        from django.apps import apps
+
         self.post(image=self.image())
-        self.post(client_id="c2", image=self.image(client_id="p2"))
-        Photo.objects.filter(client_id="p1").update(created_at=timezone.now() - timedelta(days=91))
-        out = io.StringIO()
-        call_command("anbujang_delete_old_photos", "--dry-run", stdout=out)
-        self.assertEqual(len(self.files()), 2)
-        call_command("anbujang_delete_old_photos", stdout=out)
-        self.assertEqual(len(self.files()), 1)
-        self.assertIn("1장을 지웠습니다", out.getvalue())
-        self.assertEqual(Message.objects.exclude(photo=None).count(), 2)
-        staff = Client()
-        staff.force_login(get_user_model().objects.create_user("staff3", password="x", is_staff=True))
-        self.assertContains(staff.get(PANEL), "보관 기간이 지나")
-        # 지운 사진이 다시 오면 새로 저장한다
-        self.post(client_id="c3", image=self.image())
-        self.assertEqual(len(self.files()), 2)
+        Photo.objects.update(sender="", sent_at=None, size=0)
+        import_module("anbujang.migrations.0012_fill_photo_details").fill(apps, None)
+        photo = Photo.objects.get()
+        self.assertEqual((photo.sender, photo.sent_at), (FRIEND, Message.objects.get().sent_at))
+        self.assertEqual(photo.size, os.path.getsize(self.files()[0]))
 
 
 PANEL = "/dashboard/anbujang/"
@@ -1326,7 +1458,7 @@ class NotifyTests(TestCase):
         self.assertEqual(len(r["added"]), 2)
         self.assertEqual({(x["name"].strip(), x["is_group"]) for x in r["added"]}, {("새방", True), ("새방", False)})
         self.assertEqual({k for x in r["added"] for k in x}, {"name", "is_group"})
-        self.assertEqual({k for x in r["rooms"] for k in x}, {"name", "is_group", "enabled"})
+        self.assertEqual({k for x in r["rooms"] for k in x}, {"name", "is_group", "enabled", "save_photos"})
         self.assertFalse(Room.objects.filter(name__startswith="새방", reply_allowed=True).exists())
         # 앱이 응답을 놓치고 다시 물으면 또 알려 준다. 묻지 않은 방은 넣지 않는다
         self.assertEqual(self.seen(("새방", True), ("새방", False))["added"], r["added"])

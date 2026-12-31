@@ -48,6 +48,10 @@ class Setting(models.Model):
     def is_owner(self, room):
         return not room.is_group and room.pk == self.owner_room_id
 
+    def saves_photos(self, room):
+        """글 없이 온 사진도 받아 두는 방. 지금은 켜진 대표님 방만."""
+        return self.is_owner(room) and room.reply_allowed and room.deleted_at is None
+
 
 class ActiveRooms(models.QuerySet):
     def active(self):
@@ -113,7 +117,7 @@ def photo_storage():
 
 
 class Photo(models.Model):
-    """글과 함께 온 사진. 오래되어 파일을 지우면 file 이 비고 줄은 남는다."""
+    """카톡으로 받은 사진. 지우지 않는다."""
 
     room = models.ForeignKey(
         Room, on_delete=models.PROTECT, related_name="photos", verbose_name="방"
@@ -121,6 +125,9 @@ class Photo(models.Model):
     client_id = models.CharField("앱 고유값", max_length=100)
     file = models.FileField("파일", storage=photo_storage, upload_to="%Y%m", blank=True)
     created_at = models.DateTimeField("저장 시각", default=timezone.now)
+    sender = models.CharField("보낸 사람", max_length=100, blank=True)
+    sent_at = models.DateTimeField("보낸 시각", null=True, blank=True)
+    size = models.PositiveIntegerField("파일 크기(바이트)", default=0)
 
     class Meta:
         verbose_name = "사진"

@@ -3,6 +3,7 @@
 POST /api/anbujang/messages/  카톡 글을 받아 답을 돌려준다
 GET  /api/anbujang/rooms/     방 목록을 준다
 POST /api/anbujang/rooms/seen/  알림이 온 방을 알려 온다(꺼진 채로 등록)
+POST /api/anbujang/photos/    글 없이 온 사진을 받아 둔다(대표님 방만)
 
 다른 앱에 기대는 곳은 자료를 찾는 library.py 와 사진을 찾는 pictures.py 뿐이므로
 나중에 서브도메인으로 떼어 낼 때 이 앱 폴더와 ANBUJANG_* 설정만 옮기면 된다.
@@ -23,7 +24,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 
 from . import gemini, library, photos, pictures, usage
-from .models import Message, PhotoLink, Room, Setting
+from .models import Message, Photo, PhotoLink, Room, Setting
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +37,7 @@ MAX_TEXT_LENGTH = 2000
 MAX_NAME_LENGTH = 100
 RATE_LIMIT = 10  # 방마다 1분에 받는 건수
 RATE_WINDOW = timedelta(minutes=1)
+PHOTO_RATE_LIMIT = 30  # 1분에 새로 받는 사진. 하루 질문 상한과 따로 센다
 MAX_RUNNING = 2  # 워커 3개 중 하나는 늘 사이트 몫으로 남긴다
 STALE_AFTER = timedelta(seconds=60)  # 이보다 오래된 '만드는 중'은 끊긴 것으로 본다
 MAX_ATTEMPTS = 3  # 실패한 글 하나를 다시 물어보는 횟수
@@ -148,11 +150,16 @@ def _room_key(room):
 
 
 def _room_list():
-    notify = Setting.load().notify_now
+    setting = Setting.load()
+    notify = setting.notify_now
     return {
         "notify_room": _room_key(notify) if notify else None,
         "rooms": [
-            {**_room_key(r), "enabled": r.reply_allowed}
+            {
+                **_room_key(r),
+                "enabled": r.reply_allowed,
+                "save_photos": setting.saves_photos(r),
+            }
             for r in Room.objects.active().order_by("pk")
         ]
     }
@@ -163,10 +170,38 @@ def messages(request):
     data = _parse(request)
     room = _allowed_room(data)
     jpeg = _photo_bytes(data["image"])
+    if jpeg and Setting.load().saves_photos(room):
+        # 하루 상한이나 1분 제한에 걸려 답하지 못해도 사진은 남긴다
+        try:
+            photos.store(room, data["image"]["client_id"], jpeg, data["sender"], data["sent_at"])
+        except Exception as e:
+            logger.error("anbujang: 사진 저장 실패 (%s)", type(e).__name__)
     message, needs_answer = _receive(room, data)
     if needs_answer:
         _answer(message, data["image"], jpeg)
     return {"reply": message.reply_text, "message_id": message.pk}
+
+
+@api("POST")
+def save_photo(request):
+    """글 없이 온 사진을 저장만 한다. 제미나이는 부르지 않는다."""
+    data = _json_body(request, MAX_BODY_BYTES)
+    clean = _source(data)
+    image = _image(data.get("image"))
+    if image is None:
+        raise ApiError(400, "invalid_image")
+    room = _allowed_room(clean)
+    if not Setting.load().saves_photos(room):
+        raise ApiError(403, "room_not_allowed")
+    photo = photos.saved(room, image["client_id"])
+    if photo is None:
+        recent = Photo.objects.filter(room=room, created_at__gt=timezone.now() - RATE_WINDOW)
+        if recent.count() >= PHOTO_RATE_LIMIT:
+            raise ApiError(429, "rate_limited")
+        photo = photos.store(
+            room, image["client_id"], _photo_bytes(image), clean["sender"], clean["sent_at"]
+        )
+    return {"photo_id": photo.pk}
 
 
 def _check_key(request):
@@ -194,11 +229,19 @@ def _json_body(request, max_bytes):
 
 def _parse(request):
     data = _json_body(request, MAX_BODY_BYTES)
-    clean = {
+    return {
         "client_id": _string(data, "client_id", 100),
+        "text": _string(data, "text", MAX_TEXT_LENGTH),
+        **_source(data),
+        "image": _image(data.get("image")),
+    }
+
+
+def _source(data):
+    """어느 방에서 누가 언제 보냈는지."""
+    clean = {
         "room": _string(data, "room", MAX_NAME_LENGTH),
         "sender": _string(data, "sender", MAX_NAME_LENGTH),
-        "text": _string(data, "text", MAX_TEXT_LENGTH),
     }
 
     sent_at = data.get("sent_at")
@@ -212,7 +255,6 @@ def _parse(request):
     if type(data.get("is_group")) is not bool:
         raise ApiError(400, "invalid_is_group")
     clean["is_group"] = data["is_group"]
-    clean["image"] = _image(data.get("image"))
     return clean
 
 
@@ -363,8 +405,11 @@ def _answer(message, image=None, jpeg=None):
     started = time.monotonic()
     try:
         if jpeg:
-            message.photo = photos.store(message.room, image["client_id"], jpeg)
+            message.photo = photos.store(
+                message.room, image["client_id"], jpeg, message.sender, message.sent_at
+            )
             message.save(update_fields=["photo"])
+            jpeg = photos.read(message.photo) or jpeg  # 먼저 받아 둔 같은 사진이면 그것으로
         items = _make_reply(message, jpeg)
         message.status = Message.Status.DONE
     except Exception as e:
