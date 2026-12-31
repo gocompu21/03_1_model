@@ -73,6 +73,7 @@ GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 # 안부장 카톡 (anbujang 앱). 키가 비어 있으면 모든 요청을 거절한다
 ANBUJANG_KEY = os.getenv("ANBUJANG_KEY", "")
 ANBUJANG_MODEL = os.getenv("ANBUJANG_MODEL", "gemini-3.8-flash")
+ANBUJANG_PHOTO_DIR = os.getenv("ANBUJANG_PHOTO_DIR", str(BASE_DIR / "private" / "anbujang"))
 ANBUJANG_TIMEOUT = 20  # 초. gunicorn 제한(180초)보다 짧아야 한다
 
 MIDDLEWARE = [

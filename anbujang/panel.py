@@ -6,13 +6,14 @@ from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
+from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
 from . import gemini, usage, views
-from .models import Message, Room, Setting
+from .models import Message, Photo, Room, Setting
 
 PAGE_SIZE = 20
 
@@ -38,7 +39,7 @@ def index(request):
     limit = Setting.load().daily_limit
     used = usage.used_today().count()
 
-    rows = Message.objects.select_related("room")
+    rows = Message.objects.select_related("room", "photo")
     failed_only = request.GET.get("failed") == "1"
     if failed_only:
         rows = rows.filter(status=Message.Status.FAILED)
@@ -66,6 +67,19 @@ def index(request):
         "model": settings.ANBUJANG_MODEL,
         "timeout": settings.ANBUJANG_TIMEOUT,
     })
+
+
+@login_required
+@staff_member_required
+@never_cache
+def photo(request, pk):
+    try:
+        return FileResponse(
+            get_object_or_404(Photo.objects.exclude(file=""), pk=pk).file.open("rb"),
+            content_type="image/jpeg",
+        )
+    except FileNotFoundError:
+        raise Http404 from None
 
 
 @login_required

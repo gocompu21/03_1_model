@@ -28,3 +28,5 @@ explanations_*.json
 
 nul
 media/chat/
+# 카톡 사진 (공개하지 않는다)
+private/

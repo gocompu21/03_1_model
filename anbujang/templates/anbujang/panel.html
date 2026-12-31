@@ -122,6 +122,8 @@
         .bubble { padding: 10px 14px; border-radius: 10px; white-space: pre-line; background: #f3f5f4; }
         .bubble + .bubble { margin-top: 6px; background: #e9f6ed; }
         .bubble b { display: block; font-size: 0.85rem; color: #2d6a4f; }
+        .photo { display: block; margin: 6px 0; }
+        .photo img { max-width: 100%; max-height: 260px; border-radius: 8px; display: block; }
         .links { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
         .links a { color: #2d6a4f; font-weight: 600; display: inline-block; padding: 8px 0; }
 
@@ -200,6 +202,7 @@
                 <ul>
                     <li><strong>이 서버에 저장:</strong> 방 이름, 보낸 사람, '안부장'을 부른 글과 그 답, 시각, 사용량. 저절로 지워지지 않습니다.</li>
                     <li><strong>구글 제미나이로 보냄:</strong> 그 글과, 같은 방에서 바로 앞에 주고받은 글과 답 {{ history_turns }}번까지. 방 이름은 보내지 않습니다. 보낸 사람 이름은 1:1 방에서는 보내지 않고, 단톡방에서는 누구 글인지 알 수 있게 함께 보냅니다.</li>
+                    <li>새 폰 앱부터는 '안부장'을 부르며 보낸 <strong>사진</strong>도 이 서버에 저장되고 구글 제미나이로 넘어갑니다. 찍은 곳 같은 숨은 정보는 지우고 저장하며, 관리자만 이 화면에서 볼 수 있습니다. 지금은 저절로 지워지지 않습니다.</li>
                     <li>새 폰 앱부터는 <strong>카톡 알림이 온 방의 이름(1:1은 친구 이름)</strong>과 종류, 마지막 알림 시각도 이 서버에 저장됩니다. 글 내용은 켠 방에서 '안부장'을 부른 것만 저장됩니다.</li>
                     <li>비밀번호나 계좌번호 같은 것은 적지 말아 주세요.</li>
                 </ul>
@@ -455,7 +458,8 @@
                     {% if m.elapsed_ms is not None %}<span>{{ m.seconds }}초 걸림</span>{% endif %}
                     {% if m.error_code %}<span>오류 코드 {{ m.error_code }}</span>{% endif %}
                 </div>
-                <div class="bubble"><b>{{ m.sender }}</b>{{ m.text }}</div>
+                <div class="bubble"><b>{{ m.sender }}</b>{% if m.photo %}{% if m.photo.file %}<a class="photo" href="{% url 'anbujang_panel:photo' m.photo.pk %}" target="_blank"><img src="{% url 'anbujang_panel:photo' m.photo.pk %}" alt="함께 보낸 사진. 누르면 크게 보입니다" loading="lazy"></a>{% else %}<span class="hint">(사진은 보관 기간이 지나 지웠습니다)</span>
+{% endif %}{% endif %}{{ m.text }}</div>
                 {% if m.reply %}<div class="bubble"><b>안부장</b>{{ m.reply }}</div>{% endif %}
             </article>
             {% empty %}

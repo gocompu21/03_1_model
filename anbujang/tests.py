@@ -1,14 +1,19 @@
+import base64
+import io
 import json
+import os
+import tempfile
 from datetime import timedelta
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.core.management import call_command
 from django.db import connection
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 
-from . import gemini, usage
-from .models import Message, Room, Setting
+from . import gemini, photos, usage
+from .models import Message, Photo, Room, Setting, photo_storage
 
 URL = "/api/anbujang/messages/"
 KEY = "unit-test-key"
@@ -79,7 +84,7 @@ class MessagesApiTests(TestCase):
     def test_success(self):
         depth = len(connection.savepoint_ids)
 
-        def fake(text, history, is_group):
+        def fake(text, history, is_group, photo):
             # 답을 만들 때 이미 저장되어 있고, 트랜잭션을 잡고 있지 않다
             self.assertEqual(Message.objects.get().status, "pending")
             self.assertEqual(len(connection.savepoint_ids), depth)
@@ -221,7 +226,7 @@ class MessagesApiTests(TestCase):
         for raw in ("{", "[]", b"\xff\xfe", ""):
             with self.subTest(raw=raw):
                 self.assertError(self.post(raw), 400, "invalid_json")
-        self.assertError(self.post("x" * 33000), 400, "too_large")
+        self.assertError(self.post("x" * 1_600_000), 400, "too_large")
         for field, values in {
             "client_id": [None, "", 1, "a" * 101],
             "room": [None, "", "a" * 101],
@@ -300,6 +305,149 @@ class MessagesApiTests(TestCase):
         self.assertEqual(c.get(f"/admin/anbujang/message/{m.pk}/change/").status_code, 200)
         self.assertEqual(c.get("/admin/anbujang/message/add/").status_code, 403)
         self.assertEqual(c.post(f"/admin/anbujang/message/{m.pk}/delete/").status_code, 403)
+
+
+def picture(size=(360, 640), fmt="JPEG", mode="RGB", **save):
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new(mode, size, "green").save(out, fmt, **save)
+    return out.getvalue()
+
+
+class PhotoTests(MessagesApiTests):
+    """사진이 있는 요청. 사진 없는 요청이 그대로인지는 물려받은 시험이 본다."""
+
+    def setUp(self):
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = folder.name
+        # 저장소는 서버가 뜰 때 한 번 정해지므로 설정이 아니라 저장소를 바꾼다
+        with override_settings(ANBUJANG_PHOTO_DIR=self.folder):
+            storage = photo_storage()
+        patcher = patch.object(Photo._meta.get_field("file"), "storage", storage)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def image(self, raw=None, **kw):
+        return {"mime": "image/jpeg", "client_id": "p1",
+                "data": base64.b64encode(raw or picture()).decode(), **kw}
+
+    def files(self):
+        return [os.path.join(d, f) for d, _, names in os.walk(self.folder) for f in names]
+
+    def test_photo_is_saved_without_hidden_info_and_sent(self):
+        from PIL import Image
+
+        exif = Image.Exif()
+        exif[0x010E] = "SECRET-PLACE"
+        exif[0x0112] = 6  # 옆으로 누운 사진
+        raw = picture(exif=exif, comment=b"SECRET-COMMENT")
+        self.assertIn(b"SECRET-PLACE", raw)
+        self.assertEqual(self.post(image=self.image(raw)).status_code, 200)
+        message = Message.objects.get()
+        saved = message.photo.file.read()
+        message.photo.file.close()
+        self.assertNotIn(b"SECRET", saved)
+        self.assertEqual(self.ask.call_args.kwargs["photo"], saved)
+        with Image.open(io.BytesIO(saved)) as image:
+            self.assertEqual((image.format, image.size, len(image.getexif())), ("JPEG", (640, 360), 0))
+
+    def test_kinds_and_shrinking(self):
+        from PIL import Image
+
+        for i, (raw, mime) in enumerate((
+            (picture(fmt="PNG", mode="RGBA"), "image/png"),
+            (picture(fmt="PNG", mode="P"), "image/png"),
+            (picture(fmt="WEBP"), "image/webp"),
+            (picture((4000, 3000)), "image/jpeg"),
+        )):
+            r = self.post(client_id=f"k{i}", image=self.image(raw, mime=mime, client_id=f"p{i}"))
+            self.assertEqual(r.status_code, 200)
+        with Image.open(io.BytesIO(self.ask.call_args.kwargs["photo"])) as image:
+            self.assertEqual(image.size, (1600, 1200))
+
+    def test_same_photo_is_saved_once(self):
+        for i in range(2):
+            self.post(client_id=f"s{i}", image=self.image())
+        self.assertEqual((Photo.objects.count(), len(self.files())), (1, 1))
+        self.assertEqual(Message.objects.filter(photo=Photo.objects.get()).count(), 2)
+        # 다른 방에서 같은 고유값이 와도 섞이지 않는다
+        Room.objects.create(name="모임방", is_group=True, reply_allowed=True)
+        self.post(client_id="s2", room="모임방", is_group=True, image=self.image())
+        self.assertEqual(Photo.objects.count(), 2)
+
+    def test_bad_photos(self):
+        jpeg = picture()
+        for name, image in {
+            "글": "x", "빈": {}, "고유값 없음": self.image(client_id=""),
+            "종류": self.image(mime="image/gif"), "종류 없음": self.image(mime=None),
+            "gif": self.image(picture(fmt="GIF")), "base64 아님": self.image(data="!!!"),
+            "빈 자료": self.image(data=""), "숫자": self.image(data=1),
+            "그림 아님": self.image(b"hello world"), "잘린 그림": self.image(jpeg[:len(jpeg) // 2]),
+            "1MB 넘음": self.image(jpeg + b"0" * photos.MAX_BYTES),
+            "화소 많음": self.image(picture((5000, 5000), fmt="PNG", mode="1"), mime="image/png"),
+        }.items():
+            with self.subTest(name):
+                self.assertError(self.post(image=image), 400, "invalid_image")
+        self.assertNothingSaved()
+        self.assertEqual(self.files(), [])
+        self.assertEqual(self.post(image=None).status_code, 200)
+
+    def test_almost_1mb_photo_fits(self):
+        raw = picture()
+        raw += b"0" * (photos.MAX_BYTES - len(raw))
+        self.assertEqual(self.post(image=self.image(raw), text="가" * 2000).status_code, 200)
+
+    def test_refused_requests_do_not_save_photos(self):
+        self.assertError(self.post(room="다른방", sender="다른방", image=self.image()), 403, "room_not_allowed")
+        Setting.objects.create(pk=1, daily_limit=1)
+        self.add(1)
+        self.assertEqual(self.post(image=self.image()).status_code, 200)  # 상한 안내
+        self.assertEqual((Photo.objects.count(), self.files()), (0, []))
+
+    def test_later_question_knows_there_was_a_photo(self):
+        self.post(image=self.image())
+        self.post(client_id="c2", text="더 알려줘")
+        self.assertEqual(self.ask.call_args.args[1], [("안녕\n(사진을 함께 보냄)", "네, 대표님.")])
+        self.assertIsNone(self.ask.call_args.kwargs["photo"])
+
+    def test_photo_page_is_staff_only(self):
+        self.post(image=self.image())
+        url = f"{PANEL}photos/{Photo.objects.get().pk}/"
+        User = get_user_model()
+        plain, staff = Client(), Client()
+        plain.force_login(User.objects.create_user("plain2", password="x"))
+        staff.force_login(User.objects.create_user("staff2", password="x", is_staff=True))
+        for c in (Client(), plain):
+            self.assertEqual(c.get(url).status_code, 302)
+        self.assertContains(staff.get(PANEL), url)
+        r = staff.get(url)
+        self.assertEqual((r.status_code, r["Content-Type"]), (200, "image/jpeg"))
+        self.assertIn("no-store", r["Cache-Control"])
+        r.close()
+        for path in self.files():
+            os.remove(path)
+        self.assertEqual(staff.get(url).status_code, 404)
+
+    def test_delete_old_photos(self):
+        self.post(image=self.image())
+        self.post(client_id="c2", image=self.image(client_id="p2"))
+        Photo.objects.filter(client_id="p1").update(created_at=timezone.now() - timedelta(days=91))
+        out = io.StringIO()
+        call_command("anbujang_delete_old_photos", "--dry-run", stdout=out)
+        self.assertEqual(len(self.files()), 2)
+        call_command("anbujang_delete_old_photos", stdout=out)
+        self.assertEqual(len(self.files()), 1)
+        self.assertIn("1장을 지웠습니다", out.getvalue())
+        self.assertEqual(Message.objects.exclude(photo=None).count(), 2)
+        staff = Client()
+        staff.force_login(get_user_model().objects.create_user("staff3", password="x", is_staff=True))
+        self.assertContains(staff.get(PANEL), "보관 기간이 지나")
+        # 지운 사진이 다시 오면 새로 저장한다
+        self.post(client_id="c3", image=self.image())
+        self.assertEqual(len(self.files()), 2)
 
 
 PANEL = "/dashboard/anbujang/"
@@ -527,6 +675,19 @@ class GeminiTests(TestCase):
         self.assertIn("상대를 '대표님'이라 부릅니다", direct)
         self.assertIn("누구도 '대표님'이라 부르지 않습니다", group)
         self.assertNotIn("상대를 '대표님'", group)
+
+    def test_photo_goes_with_the_last_message(self):
+        from types import SimpleNamespace
+        reply = SimpleNamespace(text="네.", usage_metadata=None)
+        with patch("google.genai.models.Models.generate_content", return_value=reply) as call:
+            gemini.ask("이게 뭐야", [("앞", "답")], photo=b"jpeg")
+            parts = [c.parts for c in call.call_args.kwargs["contents"]]
+            self.assertIn("단정하지 않습니다", call.call_args.kwargs["config"].system_instruction)
+            gemini.ask("안녕")
+            self.assertNotIn("사진이 함께", call.call_args.kwargs["config"].system_instruction)
+        self.assertEqual([len(p) for p in parts], [1, 1, 2])
+        self.assertEqual(parts[2][0].inline_data.data, b"jpeg")
+        self.assertEqual(parts[2][1].text, "이게 뭐야")
 
     def test_sdk_errors_become_codes(self):
         import httpx

@@ -1,6 +1,9 @@
+from django.conf import settings
+from django.core.files.storage import FileSystemStorage
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
 
 
 class Setting(models.Model):
@@ -66,6 +69,34 @@ class Room(models.Model):
         return self.name
 
 
+def photo_storage():
+    return FileSystemStorage(
+        location=settings.ANBUJANG_PHOTO_DIR,
+        file_permissions_mode=0o600,
+        directory_permissions_mode=0o700,
+    )
+
+
+class Photo(models.Model):
+    """글과 함께 온 사진. 오래되어 파일을 지우면 file 이 비고 줄은 남는다."""
+
+    room = models.ForeignKey(
+        Room, on_delete=models.PROTECT, related_name="photos", verbose_name="방"
+    )
+    client_id = models.CharField("앱 고유값", max_length=100)
+    file = models.FileField("파일", storage=photo_storage, upload_to="%Y%m", blank=True)
+    created_at = models.DateTimeField("저장 시각", default=timezone.now)
+
+    class Meta:
+        verbose_name = "사진"
+        verbose_name_plural = "사진"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["room", "client_id"], name="anbujang_photo_unique"
+            )
+        ]
+
+
 class Message(models.Model):
     """받은 글 하나와 그 답."""
 
@@ -81,6 +112,10 @@ class Message(models.Model):
     client_id = models.CharField("앱 고유값", max_length=100, unique=True)
     sender = models.CharField("보낸 사람", max_length=100)
     text = models.TextField("받은 글")
+    photo = models.ForeignKey(
+        Photo, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="messages", verbose_name="사진",
+    )
     sent_at = models.DateTimeField("보낸 시각")
     received_at = models.DateTimeField("받은 시각", auto_now_add=True)
     started_at = models.DateTimeField("답 만들기 시작")

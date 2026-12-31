@@ -22,12 +22,12 @@ from django.utils.crypto import constant_time_compare
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 
-from . import gemini, usage
+from . import gemini, photos, usage
 from .models import Message, Room, Setting
 
 logger = logging.getLogger(__name__)
 
-MAX_BODY_BYTES = 32 * 1024
+MAX_BODY_BYTES = 1536 * 1024  # 1MB 사진을 base64 로 적은 길이와 글
 MAX_SEEN_BODY_BYTES = 64 * 1024
 MAX_SEEN_ROOMS = 50  # 한 번에 알려 오는 방
 MAX_AUTO_ROOMS = 300  # 자동 등록하는 방 모두(숨긴 것 포함)
@@ -147,9 +147,13 @@ def _room_list():
 def messages(request):
     data = _parse(request)
     room = _allowed_room(data)
+    jpeg = _photo_bytes(data["image"])
     message, needs_answer = _receive(room, data)
     if needs_answer:
-        _answer(message)
+        if jpeg:
+            message.photo = photos.store(room, data["image"]["client_id"], jpeg)
+            message.save(update_fields=["photo"])
+        _answer(message, jpeg)
     return {"reply": message.reply, "message_id": message.pk}
 
 
@@ -196,7 +200,30 @@ def _parse(request):
     if type(data.get("is_group")) is not bool:
         raise ApiError(400, "invalid_is_group")
     clean["is_group"] = data["is_group"]
+    clean["image"] = _image(data.get("image"))
     return clean
+
+
+def _image(value):
+    """사진은 없어도 된다. 있으면 모양만 본다(여는 것은 허용된 방인지 본 뒤에)."""
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ApiError(400, "invalid_image")
+    try:
+        client_id = _string(value, "client_id", 100)
+    except ApiError:
+        raise ApiError(400, "invalid_image") from None
+    return {"client_id": client_id, "mime": value.get("mime"), "data": value.get("data")}
+
+
+def _photo_bytes(image):
+    if image is None:
+        return None
+    try:
+        return photos.clean(image["mime"], image["data"])
+    except photos.InvalidImage:
+        raise ApiError(400, "invalid_image") from None
 
 
 def _string(data, name, max_length):
@@ -310,7 +337,10 @@ def _history(message):
     if room.context_from:
         rows = rows.filter(received_at__gte=room.context_from)
     rows = rows.order_by("-pk")[:HISTORY_TURNS]
-    return [(_said(m), m.reply) for m in reversed(rows)]
+    return [
+        (_said(m) + ("\n(사진을 함께 보냄)" if m.photo_id else ""), m.reply)
+        for m in reversed(rows)
+    ]
 
 
 def _said(message):
@@ -320,12 +350,12 @@ def _said(message):
     return f"{' '.join(message.sender.split())}: {message.text}"
 
 
-def _answer(message):
+def _answer(message, jpeg=None):
     message.model_name = settings.ANBUJANG_MODEL
     started = time.monotonic()
     try:
         answer = gemini.ask(
-            _said(message), _history(message), message.room.is_group
+            _said(message), _history(message), message.room.is_group, photo=jpeg
         )
     except Exception as e:
         code = e.code if isinstance(e, gemini.GeminiError) else "internal"
