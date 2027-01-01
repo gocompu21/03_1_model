@@ -4,6 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}방{% endblock %} - 안부장 카톡 관리</title>
+    {# 대화창 글꼴. 폰 카톡의 글자 폭·굵기와 가장 가깝다 #}
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
     <style>
         /* 메일함 모양: 왼쪽 메뉴, 가운데 목록, 오른쪽 자세히. 폰에서는 메뉴가 아래에 붙는다 */
         :root {
@@ -142,25 +144,39 @@
         /* 카톡 대화창: 오른쪽은 쓴 글, 왼쪽은 안부장과 다른 분들. 방 머리는 두고 대화만 움직인다.
            column-reverse 라서 스크립트 없이도 맨 아래 새 글부터 보인다 */
         .chat {
-            --chat-sub: #35414f;
+            --chat-sub: #444d54;
             display: flex; flex-direction: column-reverse; flex: 1 0 auto; height: 0; min-height: 320px;
-            overflow: auto; margin-top: 10px; padding: 8px 14px 12px; background: #b2c7da;
-            font: 14px/1.5 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+            overflow: auto; margin-top: 10px; padding: 8px 10px 12px; background: #abc1d1;
+            font: 14px/19px 'Pretendard Variable', 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
         }
         .chat > div { margin-bottom: auto; }
         .chat.single { flex-direction: column; }
         .chat:focus-visible { outline-offset: -3px; }
-        .line { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 5px; position: relative; margin-top: 3px; }
-        .line.first { margin-top: 10px; }
+        .line { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 5px; position: relative; margin-top: 7px; }
+        .line.first { margin-top: 13px; }
         .line.right { flex-direction: row-reverse; }
-        .who { flex: 0 0 100%; margin-bottom: 2px; font-size: 13px; font-weight: 700; color: var(--chat-sub); }
-        .bot .who { color: #74162f; }
+        .line.left { padding-left: 42px; }
+        .left.first { min-height: 34px; }
+        /* 프로필 사진. 안부장은 카톡에 쓰는 사진(2027-01-01, 바뀌면 114px 로 줄여 바꾼다), 다른 분은 빈 사람 모양 */
+        .left.first::before {
+            content: ''; position: absolute; left: 0; top: 0; width: 34px; height: 34px; border-radius: 13px;
+            background: #8fa9c4 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 34' fill='%23dde7f0'%3E%3Ccircle cx='17' cy='13.5' r='5.5'/%3E%3Cpath d='M6.5 29a10.5 8 0 0 1 21 0z'/%3E%3C/svg%3E") center / cover;
+        }
+        .bot.first::before { background: url(data:image/webp;base64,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) center / cover; }
+        .who { flex: 0 0 100%; height: 20px; font-size: 12px; line-height: 16px; color: #191d1f; }
         .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-        .bubble { max-width: min(88%, 680px); padding: 6px 11px; border-radius: 12px; background: #fff; }
+        .bubble { position: relative; max-width: min(70%, 480px); padding: 7px 10px; border-radius: 15px; background: #fff; color: #191919; }
         .bubble > div { white-space: pre-wrap; }
         .right .bubble { background: #fee500; }
-        .first.left .bubble { border-top-left-radius: 3px; }
-        .first.right .bubble { border-top-right-radius: 3px; }
+        /* 이어지는 말풍선의 첫 번째에만 꼬리. 폰 카톡 화면에서 잰 모양 그대로 */
+        .first .bubble:not(.wait, .pic)::before {
+            content: ''; position: absolute; top: 0; left: -1.9px; width: 10px; height: 12px; background: inherit;
+            clip-path: path('M0 1 C2.6 .9 4.4 2.1 6.2 3.9 L10 12 L1.9 12 L1.9 7 C1.7 4.9 1 2.7 0 1 Z');
+        }
+        .first.right .bubble:not(.wait, .pic)::before { left: auto; right: -1.9px; transform: scaleX(-1); }
+        .right .bubble.pic, .bubble.pic { padding: 0; background: none; }
+        .pic .photos { margin: 0; }
+        .pic .shot img { border-radius: 15px; }
         .bubble.wait { border: 1px dashed var(--main); }
         .bubble.wait strong { color: var(--bad); }
         .source { display: block; margin-top: 6px; padding-top: 5px; border-top: 1px solid var(--line); font-size: 13px; color: var(--sub); }
@@ -195,7 +211,7 @@
         .grid { list-style: none; margin: 18px 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 22px 16px; }
         .grid strong { display: block; margin-top: 8px; line-height: 1.4; }
         .save { display: inline-flex; align-items: center; min-height: 44px; }
-        .time { flex: none; max-width: 100%; font-size: 12px; line-height: 1.3; color: var(--chat-sub); }
+        .time { flex: none; max-width: 100%; font-size: 10.5px; line-height: 13px; color: var(--chat-sub); }
         .time a { display: inline-block; padding: 8px 3px 1px; color: inherit; text-decoration: none; }
         .time a:hover { text-decoration: underline; }
         .day { margin: 12px 0 2px; text-align: center; font-size: 13px; color: var(--chat-sub); }
@@ -296,8 +312,7 @@
             .chatting .switch { background: none; margin: 6px 16px 0; padding: 0; }
             .chatting .switch .sub { display: none; }
             .chatting:has(.manage[open]) .switch .sub, .chatting .switch:has(.off) .sub { display: block; }
-            .chat { min-height: 260px; margin-top: 8px; padding: 6px 10px 10px; font-size: 15px; }
-            .bubble { max-width: 86%; }
+            .chat { min-height: 260px; margin-top: 8px; padding: 6px 10px 10px; font-size: 15px; line-height: 20px; }
             .facts { grid-template-columns: 96px minmax(0, 1fr); }
             .row label { flex-basis: 100%; }
             th, td { padding: 10px 4px; }

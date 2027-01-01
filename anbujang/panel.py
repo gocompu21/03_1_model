@@ -4,6 +4,7 @@
 그대로이고, 폰에서는 목록과 자세히가 한 번에 하나씩 보인다(opened).
 """
 
+import re
 from datetime import datetime, timezone as dt_timezone
 from urllib.parse import urlencode
 
@@ -28,6 +29,7 @@ from .models import LINK_DAYS, Memory, Message, Outbound, Photo, Room, Setting, 
 PAGE_SIZE = 20
 PHOTO_PAGE_SIZE = 24
 NEARLY_FULL = 80  # 하루 상한의 몇 %부터 얼마 안 남았다고 알릴지
+ONLY_PHOTO = re.compile(r"(?:사진|묶음 ?사진)(?: ?\d+장)?[을를] 보냈습니다\.?")  # 사진만 온 알림 글
 ROOM_TALKS = 30  # 방의 대화창 한 쪽에 보일 글
 
 # 방의 상태 셋
@@ -167,6 +169,7 @@ def _chat(talks, owner_room, single=False):
             "html": pretty.dress(m.reply if is_reply else m.text, answer=is_reply),
             "kind": pretty.kind(m.text) if m.room.is_group and not is_reply else "",
             "photos": [] if is_reply else shots[m.pk],
+            "only_photo": not is_reply and bool(shots[m.pk]) and bool(ONLY_PHOTO.fullmatch(m.text.strip())),
         })
 
     for m in sorted(talks, key=lambda m: (m.talk_at, m.pk)):
@@ -181,6 +184,10 @@ def _chat(talks, owner_room, single=False):
     for row in rows:
         row["new_day"] = before is None or before["at"].date() != row["at"].date()
         row["first"] = row["new_day"] or any(before[k] != row[k] for k in ("side", "who", "is_reply"))
+        # 카톡처럼 같은 분에 이어 쓴 글은 마지막 글에만 시각을 적는다
+        row["clock"] = True
+        if before and not row["first"] and before["at"].replace(second=0, microsecond=0) == row["at"].replace(second=0, microsecond=0):
+            before["clock"] = False
         before = row
     return rows
 

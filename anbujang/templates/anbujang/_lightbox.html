@@ -58,7 +58,7 @@
         lastX = point.clientX; lastY = point.clientY; draw();
     }
 
-    document.querySelectorAll('.shot').forEach(b => b.addEventListener('click', e => { e.preventDefault(); open(b); }));
+    document.addEventListener('click', e => { const b = e.target.closest('.shot'); if (b) { e.preventDefault(); open(b); } });  // 나중에 붙은 사진도
     closeButton.addEventListener('click', close);
     box.addEventListener('click', e => { if (e.target === box) close(); });
     document.addEventListener('keydown', e => {

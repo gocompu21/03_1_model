@@ -113,6 +113,17 @@ class PanelPageTests(TestCase):
                 self.assertEqual(len(self.client.get(url + query).context["talks"]), size)
             self.assertLess(len(queries), 25)
 
+    def test_older_talks_join_on_scroll(self):
+        """화면이 지난 쪽을 이어 붙일 때 쓰는 표시. 글마다 겹치지 않는 번호, 지난 쪽이 있을 때만 단추."""
+        m = self.add("물음")
+        for i in range(30):
+            self.add(f"글{i}")
+        url = f"{PANEL}room/{self.room.pk}/"
+        self.assertContains(self.client.get(url), '<p class="more" data-older')
+        last = self.client.get(url + "?page=2")
+        self.assertNotContains(last, '<p class="more" data-older')
+        self.assertContains(last, f'data-row="{m.pk}"')
+
     def quota(self):
         return self.client.get(f"{PANEL}quota/").json()
 
