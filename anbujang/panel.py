@@ -4,6 +4,7 @@
 그대로이고, 폰에서는 목록과 자세히가 한 번에 하나씩 보인다(opened).
 """
 
+from datetime import datetime, timezone as dt_timezone
 from urllib.parse import urlencode
 
 from django import forms
@@ -12,7 +13,7 @@ from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Case, Exists, F, OuterRef, Q, When
 from django.http import FileResponse, Http404, HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -21,7 +22,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
-from . import gemini, library, memory, usage, views
+from . import gemini, library, memory, pretty, usage, views
 from .models import LINK_DAYS, Memory, Message, Photo, Room, Setting, Summary
 
 PAGE_SIZE = 20
@@ -147,7 +148,9 @@ def _light(page):
 
 
 def _chat(talks, owner_room, single=False):
-    """대화창의 말풍선들. talks 는 오래된 것부터.
+    """대화창의 말풍선들. talks 는 한 쪽의 글이고, 오래된 것부터 늘어놓는다.
+
+    답은 답한 때의 자리에 놓인다. 늦게 온 글에 한 답이 그 뒤에 쓴 글보다 아래에 있을 수 있다.
 
     쓴 글은 오른쪽, 안부장 답은 왼쪽. 단톡방에서는 대표님 방의 이름으로 온 글만
     오른쪽이고, 대표님 방을 정하지 않았거나 이름이 다르면 왼쪽에 이름과 함께 둔다.
@@ -156,27 +159,39 @@ def _chat(talks, owner_room, single=False):
     rows = []
 
     def add(m, side, who, at, is_reply=False, note=""):
-        at = timezone.localtime(at)
-        before = rows[-1] if rows else None
-        new_day = before is None or before["at"].date() != at.date()
         rows.append({
+            "m": m, "side": side, "who": who, "at": timezone.localtime(at), "is_reply": is_reply, "note": note,
+            "html": pretty.dress(m.reply if is_reply else m.text, answer=is_reply),
+            "kind": pretty.kind(m.text) if m.room.is_group and not is_reply else "",
             "photos": [m.photo] if m.photo and not is_reply else [],
-            "m": m, "side": side, "who": who, "at": at, "is_reply": is_reply, "note": note, "new_day": new_day,
-            "first": new_day or (before["side"], before["who"], before["is_reply"]) != (side, who, is_reply),
         })
 
-    for m in talks:
+    for m in sorted(talks, key=lambda m: (m.talk_at, m.pk)):
         mine = not m.room.is_group or m.sender.strip() == owner
         quiet = m.is_silent or (single and m.status not in ANSWERED)
-        add(m, "right" if mine else "left", m.sender, m.received_at, note=m.status_text if quiet else "")
+        add(m, "right" if mine else "left", m.sender, m.talk_at, note=m.status_text if quiet else "")
         if m.reply or m.status in (Message.Status.PENDING, Message.Status.FAILED):
             note = m.status_text if m.status == Message.Status.LIMITED else ""
-            add(m, "left", "안부장", m.replied_at or m.received_at, is_reply=True, note=note)
+            add(m, "left", "안부장", max(m.replied_at or m.talk_at, m.talk_at), is_reply=True, note=note)
+    rows.sort(key=lambda row: row["at"])
+    before = None
+    for row in rows:
+        row["new_day"] = before is None or before["at"].date() != row["at"].date()
+        row["first"] = row["new_day"] or any(before[k] != row[k] for k in ("side", "who", "is_reply"))
+        before = row
     return rows
 
 
 def _messages():
-    return Message.objects.select_related("room", "photo", "photo_link")
+    """카톡에 온 때(talk_at) 차례로, 새것부터.
+
+    폰이 글을 늦게 올리기도 해서 서버가 받은 때와 다르다. 폰이 알린 시각이 비었거나(0)
+    받은 때보다 뒤면 받은 때를 쓴다.
+    """
+    wrong = Q(sent_at__gt=F("received_at")) | Q(sent_at__lt=datetime(2010, 1, 1, tzinfo=dt_timezone.utc))
+    return Message.objects.select_related("room", "photo", "photo_link").annotate(
+        talk_at=Case(When(wrong, then=F("received_at")), default=F("sent_at"))
+    ).order_by("-talk_at", "-pk")
 
 
 def _back(request, name, *args):
@@ -211,7 +226,7 @@ def index(request, pk=None):
         "room": room,
         "talks": talks,
         "mode": mode,
-        "rows": _chat(list(talks)[::-1], setting.owner_room),
+        "rows": _chat(list(talks), setting.owner_room),
         "page_query": f"show={'all' if show_all else 'answered'}&",
         "show_all": show_all,
         "notes": room.memories.all() if room else [],

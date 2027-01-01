@@ -1,15 +1,19 @@
 """관리 화면의 구역·주소·되돌아가기·남은 건수. 방을 켜고 고치는 규칙은 tests.PanelTests 에 있다."""
 
-from datetime import timedelta
+import re
+import time
+from datetime import datetime, timedelta, timezone as dt_timezone
+from html import unescape
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.db import connection
-from django.test import Client, TestCase
+from django.test import Client, SimpleTestCase, TestCase
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
+from django.utils.html import strip_tags
 
-from . import usage
+from . import pretty, usage
 from .models import Message, Room, Setting
 
 PANEL = "/dashboard/anbujang/"
@@ -216,10 +220,44 @@ class PanelPageTests(TestCase):
         Setting.objects.update_or_create(pk=1, defaults={"owner_room": self.room})
         self.assertEqual(self.chat(self.group), two + [("right", "솔숲지기 ", True)] + rest)
 
+    def move(self, m, **minutes):
+        now = timezone.now()
+        Message.objects.filter(pk=m.pk).update(**{k: now + timedelta(minutes=v) for k, v in minutes.items()})
+
+    def test_time_and_order_are_when_it_came_to_kakao(self):
+        """폰이 늦게 올린 글도 카톡에 온 때의 자리에 놓인다."""
+        logged = {"status": "logged", "room": self.group}
+        late, same, first, future, empty = (self.add(t, **logged) for t in ("늦게 올린 글", "같은 때", "먼저 온 글", "미래", "빈 시각"))
+        self.move(late, sent_at=-94, received_at=-1)
+        self.move(same, sent_at=-94, received_at=-50)
+        Message.objects.filter(pk=same.pk).update(sent_at=Message.objects.get(pk=late.pk).sent_at)
+        self.move(first, sent_at=-100, received_at=-90)
+        self.move(future, sent_at=60 * 24 * 9, received_at=-20)
+        self.move(empty, received_at=-10)
+        Message.objects.filter(pk=empty.pk).update(sent_at=datetime(1970, 1, 1, tzinfo=dt_timezone.utc))
+        order = ["먼저 온 글", "늦게 올린 글", "같은 때", "미래", "빈 시각"]
+        rows = self.client.get(PANEL + f"room/{self.group.pk}/?show=all").context["rows"]
+        self.assertEqual([row["m"].text for row in rows], order)
+        got = {m.text: m for m in Message.objects.all()}
+        want = [got[t].sent_at for t in order[:3]] + [got[t].received_at for t in order[3:]]
+        self.assertEqual([row["at"] for row in rows], want)
+        self.assertEqual(self.found("?status=all"), order[::-1])
+        with patch("anbujang.panel.ROOM_TALKS", 2):  # 쪽도 같은 차례로 나뉜다
+            pages = [self.client.get(PANEL + f"room/{self.group.pk}/?show=all&page={n}").context["rows"] for n in (3, 2, 1)]
+        self.assertEqual([row["m"].text for page in pages for row in page], order)
+
+    def test_reply_stands_when_it_was_made(self):
+        late = self.add("늦게 온 물음", reply="답", room=self.group)
+        self.move(late, sent_at=-94, received_at=-1, replied_at=0)
+        self.move(self.add("그 사이 글", "logged", room=self.group), sent_at=-60, received_at=-60)
+        rows = self.client.get(PANEL + f"room/{self.group.pk}/?show=all").context["rows"]
+        self.assertEqual([(row["m"].text, row["is_reply"]) for row in rows],
+                         [("늦게 온 물음", False), ("그 사이 글", False), ("늦게 온 물음", True)])
+
     def test_chat_marks(self):
         """답이 없는 까닭과 하루가 바뀐 줄, 눌러야 보이는 기록"""
         old = self.add("어제 글", reply="답", source_note="근거: 기본서", input_tokens=1234, output_tokens=5)
-        Message.objects.filter(pk=old.pk).update(received_at=timezone.now() - timedelta(days=1))
+        self.move(old, sent_at=-24 * 60, received_at=-24 * 60)
         self.add("못 받음", "failed")
         self.add("기다림", "pending")
         self.add("안 부름", "skipped")
@@ -229,3 +267,81 @@ class PanelPageTests(TestCase):
         self.assertEqual(sum(row["new_day"] for row in r.context["rows"]), 2)
         self.assertNotContains(r, "1,234")
         self.assertContains(self.client.get(PANEL + f"log/{old.pk}/"), "보낸 것 1,234, 받은 것 5")
+
+
+class PrettyTests(SimpleTestCase):
+    """받은 글을 꾸민 HTML. 글자는 그대로이고, 글 속의 태그는 태그가 되지 않는다."""
+
+    def plain(self, html):
+        """화면에 보이는 글자"""
+        return unescape(strip_tags(html.replace("</div><div", "</div>\n<div").replace("\n</div>", "</div>")))
+
+    def test_keeps_every_letter(self):
+        for text in (
+            "1. 솔나방\n- 먹는 나무: 소나무\n\n방제: 1월 5일(화) 오후 3시까지, 3만 5천원\n① 하나\n  - 안쪽",
+            "a < b && c > d \"따옴표\" '하나' &amp;", "https://a.kr/?x=1&y=2), 끝", "", "  앞 빈칸", "끝 줄\n",
+        ):
+            for answer in (False, True):
+                with self.subTest(text, answer=answer):
+                    self.assertEqual(self.plain(pretty.dress(text, answer)), text)
+
+    def test_text_never_becomes_a_tag(self):
+        bad = [
+            "<script>alert(1)</script>", '"><img src=x onerror=alert(1)>', "javascript:alert(1)", "JAVASCRIPT://a.kr/%0aalert(1)",
+            'https://a.kr/"onmouseover="alert(1)', "https://a.kr/'onclick='x", "https://a.kr/<script>x</script>",
+            "1. <b>제목</b>\n내용", "- <i>목록</i>: 값", "<u>라벨</u>: 값", "data:text/html,<script>1</script>", "1월 5일<svg onload=x>까지",
+            "https://a.kr/&quot;onclick=x", "[<script>x</script>]",
+        ]
+        allowed = re.compile(
+            r'</?(?:div|span|b|a)>|<div class="(?:gap|head|li)">|<span class="item2">|<b class="(?:label|key|hot)">'
+            r'|<a href="https?://[^"<>\']+" target="_blank" rel="noopener noreferrer">'
+        )
+        for text in bad:
+            for answer in (False, True):
+                with self.subTest(text, answer=answer):
+                    html = pretty.dress(text, answer)
+                    self.assertNotRegex(allowed.sub("", html), r"[<>\"']")
+                    self.assertEqual(self.plain(html), text)
+
+    def test_links(self):
+        html = pretty.dress("보기 (https://a.kr/b?c=1&d=2). http://가.한국/나 ftp://x.kr www.b.kr")
+        self.assertIn('<a href="https://a.kr/b?c=1&amp;d=2" target="_blank" rel="noopener noreferrer">', html)
+        self.assertEqual(html.count("<a "), 2)
+
+    def test_marks(self):
+        def marks(text):
+            return re.findall(r'<b class="(key|hot)">(.*?)</b>', pretty.dress(text))
+
+        self.assertEqual(marks("1월 5일(화) 오후 3시에 봬요"), [("key", "1월 5일(화) 오후 3시")])
+        self.assertEqual(marks("신청은 금요일까지, 참가비 3만 원"), [("hot", "신청"), ("hot", "금요일까지"), ("key", "3만 원")])
+        self.assertEqual(marks("1월 11일~1월 22일 오후 6시까지"), [("hot", "1월 11일~1월 22일 오후 6시까지")])
+        self.assertEqual(marks("14:00~16:00"), [("key", "14:00~16:00")])
+        self.assertEqual(marks("10,000원 / 2만5천원"), [("key", "10,000원"), ("key", "2만5천원")])
+        for text in ("인공지능 3시간 강의", "3월 중순에서 4월 초", "원인 2원소", "5시기 100시도", "네 좋습니다", "저 신청할게요", "공지 봤어요"):
+            self.assertEqual(marks(text), [], text)
+        self.assertEqual(len(marks(" ".join(f"1월 {d}일" for d in range(1, 29)))), pretty.MAX_MARKS)
+
+    def test_answer_shape(self):
+        html = pretty.dress("1. 솔나방\n- 먹는 나무: 소나무\n방제:\n물을 줍니다.\n\n1. 물 주기\n2. 가지치기", answer=True)
+        self.assertEqual(re.findall(r'class="head">(.*?)<', html), ["1. 솔나방", "방제:"])
+        self.assertEqual(html.count('class="li"'), 3)
+        self.assertIn('<b class="label">먹는 나무:</b>', html)
+        self.assertNotIn("head", pretty.dress("1. 솔나방\n내용"))
+        self.assertIn('<b class="label">장소:</b>', pretty.dress("장소: 수목원"))
+        self.assertNotIn("label", pretty.dress("철수: 안녕"))
+
+    def test_kinds(self):
+        for text, want in (
+            ("[공지] 1월 모임", "공지"), ("필독 부탁드려요", "공지"), ("정기 모임 안내\n일시: 1월 5일 3시", "공지"), ("모임을 안내드립니다", "공지"),
+            ("신청은 금요일까지 받습니다", "신청·마감"), ("1월 9일 오후 2시 수목원", "일정"), ("교재입니다 https://a.kr", "자료"), ("정리본.pdf", "자료"),
+            ("공지 봤어?", ""), ("공지 봤어요", ""), ("인공지능 배워요", ""), ("내일 봬요", ""), ("신청 언제까지예요?", ""), ("안내 데스크 앞이에요", ""), ("ㅋㅋ", ""), ("", ""),
+        ):
+            self.assertEqual(pretty.kind(text), want, text)
+
+    def test_long_text_is_quick(self):
+        for piece in ("1", "1,", "가", " ", "- ", "1월 ", "https://", "가 안내", ":", "가:", "(", "오후 ", "<", "\n", "1.\n", "공지"):
+            text = piece * (30000 // len(piece))
+            start = time.perf_counter()
+            pretty.dress(text, answer=True)
+            pretty.kind(text)
+            self.assertLess(time.perf_counter() - start, 2, piece)

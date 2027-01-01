@@ -144,40 +144,50 @@
         .chat {
             --chat-sub: #35414f;
             display: flex; flex-direction: column-reverse; flex: 1 0 auto; height: 0; min-height: 320px;
-            overflow: auto; margin-top: 10px; padding: 14px 18px; background: #b2c7da;
+            overflow: auto; margin-top: 10px; padding: 8px 14px 12px; background: #b2c7da;
+            font: 14px/1.5 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
         }
         .chat > div { margin-bottom: auto; }
         .chat.single { flex-direction: column; }
         .chat:focus-visible { outline-offset: -3px; }
-        .line { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 7px; position: relative; margin-top: 5px; }
-        .line.first { margin-top: 15px; }
-        .line.left { padding-left: 50px; }
+        .line { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 5px; position: relative; margin-top: 3px; }
+        .line.first { margin-top: 10px; }
         .line.right { flex-direction: row-reverse; }
-        .face {
-            position: absolute; left: 0; top: 0; width: 40px; height: 40px; border-radius: 15px;
-            background: #e9eef3; color: #4d4a54; font-weight: 700; line-height: 40px; text-align: center;
-        }
-        .bot .face { background: var(--main); color: #fff; }
-        .who { flex: 0 0 100%; font-size: 16px; font-weight: 700; color: var(--chat-sub); }
-        .bot .who { color: var(--main); }
+        .who { flex: 0 0 100%; margin-bottom: 2px; font-size: 13px; font-weight: 700; color: var(--chat-sub); }
+        .bot .who { color: #74162f; }
         .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-        .bubble { max-width: min(78%, 520px); padding: 8px 13px; border-radius: 14px; background: #fff; white-space: pre-wrap; line-height: 1.55; }
+        .bubble { max-width: min(88%, 680px); padding: 6px 11px; border-radius: 12px; background: #fff; }
+        .bubble > div { white-space: pre-wrap; }
         .right .bubble { background: #fee500; }
         .first.left .bubble { border-top-left-radius: 3px; }
         .first.right .bubble { border-top-right-radius: 3px; }
-        .bubble.wait { border: 2px dashed var(--main); }
+        .bubble.wait { border: 1px dashed var(--main); }
         .bubble.wait strong { color: var(--bad); }
-        .source { display: block; margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--line); font-size: 16px; color: var(--sub); }
+        .source { display: block; margin-top: 6px; padding-top: 5px; border-top: 1px solid var(--line); font-size: 13px; color: var(--sub); }
+        /* 글 꾸밈(pretty.py): 파랑은 날짜·금액·링크, 빨강은 기한과 공지 */
+        .bubble .gap { height: .6em; }
+        .bubble .head { margin-top: 2px; font-weight: 700; color: var(--main); }
+        .bubble .li { display: flex; }
+        .li > span:first-child { flex: none; }
+        .li > span + span { min-width: 0; }
+        .key, .bubble a { color: #1450a3; }
+        .hot { color: #b3130b; }
+        .tag {
+            display: table; margin: 1px 0 4px; padding: 0 7px; border: 1px solid #1450a3; border-radius: 4px;
+            background: #fff; color: #1450a3; font-size: 12px; font-weight: 700; line-height: 18px;
+        }
+        .tag.notice-tag { border-color: #b3130b; background: #b3130b; color: #fff; }
         .photo { display: block; width: fit-content; margin: 3px 0 6px; }
         .photo img { display: block; max-width: 100%; max-height: 260px; border-radius: 8px; }
-        .time { flex: none; max-width: 100%; font-size: 14px; line-height: 1.4; color: var(--chat-sub); }
-        .time a { display: inline-block; padding: 8px 4px 0; text-decoration: none; }
+        .time { flex: none; max-width: 100%; font-size: 12px; line-height: 1.3; color: var(--chat-sub); }
+        .time a { display: inline-block; padding: 8px 3px 1px; color: inherit; text-decoration: none; }
         .time a:hover { text-decoration: underline; }
-        .day { margin: 16px 0 4px; text-align: center; font-size: 16px; color: var(--chat-sub); }
-        .day span { display: inline-block; padding: 3px 14px; border-radius: 14px; background: rgba(255, 255, 255, .35); }
+        .day { margin: 12px 0 2px; text-align: center; font-size: 13px; color: var(--chat-sub); }
+        .day span { display: inline-block; padding: 1px 12px; border-radius: 12px; background: rgba(255, 255, 255, .35); }
         .more { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 6px 0; color: var(--chat-sub); }
         .chatting { display: flex; flex-direction: column; padding-top: 24px; padding-bottom: 20px; }
         .chatting > * { width: 100%; }
+        .chatting > .chat { max-width: 900px; }
         .chatting > :not(.chat) { flex: none; }
         .chatting .switch { margin: 12px 0 0; padding: 12px 16px; }
         .chatting .switch form { margin-top: 8px; }
@@ -270,9 +280,8 @@
             .chatting .switch { background: none; margin: 6px 16px 0; padding: 0; }
             .chatting .switch .sub { display: none; }
             .chatting:has(.manage[open]) .switch .sub, .chatting .switch:has(.off) .sub { display: block; }
-            .chat { min-height: 260px; margin-top: 8px; padding: 10px 12px; }
-            .bubble { max-width: 80%; }
-            .line.left { padding-left: 46px; }
+            .chat { min-height: 260px; margin-top: 8px; padding: 6px 10px 10px; font-size: 15px; }
+            .bubble { max-width: 86%; }
             .facts { grid-template-columns: 96px minmax(0, 1fr); }
             .row label { flex-basis: 100%; }
             th, td { padding: 10px 4px; }

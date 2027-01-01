@@ -19,11 +19,11 @@
         {% for row in page %}
         {% if row.is_light %}
         <div class="item light{% if row.pk == m.pk %} sel{% endif %}">
-            <a href="{% url 'anbujang_panel:message' row.pk %}{% if here_query %}?{{ here_query }}{% endif %}"{% if row.pk == m.pk %} aria-current="true"{% endif %}><span class="sub">{{ row.received_at|date:"H:i" }} {% if row.status == 'skipped' %}<b>답 안 함</b> {% endif %}{{ row.sender }}: {% if row.photo_id %}(사진) {% endif %}{{ row.text|truncatechars:60 }}</span></a>
+            <a href="{% url 'anbujang_panel:message' row.pk %}{% if here_query %}?{{ here_query }}{% endif %}"{% if row.pk == m.pk %} aria-current="true"{% endif %}><span class="sub">{{ row.talk_at|date:"H:i" }} {% if row.status == 'skipped' %}<b>답 안 함</b> {% endif %}{{ row.sender }}: {% if row.photo_id %}(사진) {% endif %}{{ row.text|truncatechars:60 }}</span></a>
         </div>
         {% else %}
         <div class="item{% if row.pk == m.pk %} sel{% endif %}">
-            <a href="{% url 'anbujang_panel:message' row.pk %}{% if here_query %}?{{ here_query }}{% endif %}"{% if row.pk == m.pk %} aria-current="true"{% endif %}><strong>{% if row.photo_id %}(사진) {% endif %}{{ row.text|truncatechars:80 }}</strong><span class="sub">{{ row.received_at|date:"n월 j일 H:i" }}, {{ row.room.name }}{% if row.room.deleted_at %} (숨긴 방){% endif %}</span></a>
+            <a href="{% url 'anbujang_panel:message' row.pk %}{% if here_query %}?{{ here_query }}{% endif %}"{% if row.pk == m.pk %} aria-current="true"{% endif %}><strong>{% if row.photo_id %}(사진) {% endif %}{{ row.text|truncatechars:80 }}</strong><span class="sub">{{ row.talk_at|date:"n월 j일 H:i" }}, {{ row.room.name }}{% if row.room.deleted_at %} (숨긴 방){% endif %}</span></a>
             <span class="state {{ row.status }}">{% if row.status == 'pending' %}만드는 중{% elif row.status == 'limited' %}상한{% else %}{{ row.get_status_display }}{% endif %}</span>
         </div>
         {% endif %}
@@ -43,7 +43,7 @@
         <a class="b back" href="{% url 'anbujang_panel:log' %}{% if here_query %}?{{ here_query }}{% endif %}">목록으로</a>
         {% if m %}
         <h2><a href="{% url 'anbujang_panel:room' m.room_id %}">{{ m.room.name }}</a></h2>
-        <p class="sub">{{ m.received_at|date:"Y년 n월 j일 H:i" }}, {% if m.room.is_group %}단톡방{% else %}1:1{% endif %}{% if m.room.deleted_at %} (숨긴 방){% endif %}</p>
+        <p class="sub">{{ m.talk_at|date:"Y년 n월 j일 H:i" }}, {% if m.room.is_group %}단톡방{% else %}1:1{% endif %}{% if m.room.deleted_at %} (숨긴 방){% endif %}</p>
         {% include "anbujang/_chat.html" with single=True %}
         <details class="manage">
         <summary>상태와 걸린 시간 보기</summary>
