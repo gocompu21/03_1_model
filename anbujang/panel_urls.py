@@ -7,6 +7,7 @@ app_name = "anbujang_panel"
 urlpatterns = [
     path("", panel.index, name="index"),
     path("room/<int:pk>/", panel.index, name="room"),
+    path("room/<int:pk>/days/", panel.days, name="days"),
     path("log/", panel.log, name="log"),
     path("log/<int:pk>/", panel.log, name="message"),
     path("settings/", panel.settings_page, name="settings"),
