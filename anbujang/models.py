@@ -250,6 +250,46 @@ class Message(models.Model):
         return "\n\n".join(part for part in parts if part)
 
 
+def link_token():
+    return secrets.token_hex(16)
+
+
+class Outbound(models.Model):
+    """대표님이 다른 방에 보내라고 하신 글. 확인을 받은 글만 앱에 넘긴다."""
+
+    class Status(models.TextChoices):
+        CHOOSING = "choosing", "방을 여쭙는 중"
+        DRAFT = "draft", "확인 기다림"
+        CANCELLED = "cancelled", "보내지 않음"
+        HANDED = "handed", "앱에 넘김, 결과 기다림"
+        SENT = "sent", "카톡에 넘김"
+        FAILED = "failed", "보내지 못함"
+        UNKNOWN = "unknown", "나갔는지 모름"
+
+    key = models.CharField("앱에 주는 고유값", max_length=32, unique=True, default=link_token)
+    owner_room = models.ForeignKey(Room, on_delete=models.PROTECT, related_name="+", verbose_name="시키신 방")
+    ordered_by = models.ForeignKey(Message, on_delete=models.PROTECT, related_name="+", verbose_name="시키신 글")
+    confirmed_by = models.OneToOneField(
+        Message, null=True, blank=True, on_delete=models.PROTECT, related_name="+", verbose_name="승낙하신 글"
+    )
+    target = models.ForeignKey(
+        Room, null=True, blank=True, on_delete=models.PROTECT, related_name="outbounds", verbose_name="보낼 방"
+    )
+    target_name = models.CharField("보낼 때의 방 이름", max_length=100, blank=True)
+    choices = models.JSONField("고르실 방", default=list, blank=True)
+    text = models.TextField("보낼 글")
+    status = models.CharField("상태", max_length=10, choices=Status.choices, default=Status.DRAFT)
+    reason = models.CharField("못 보낸 까닭", max_length=20, blank=True)
+    created_at = models.DateTimeField("보여 드린 시각", default=timezone.now)
+    confirmed_at = models.DateTimeField("승낙하신 시각", null=True, blank=True)
+    reported_at = models.DateTimeField("결과를 들은 시각", null=True, blank=True)
+
+    class Meta:
+        verbose_name = "대표님 지시로 보낸 글"
+        verbose_name_plural = "대표님 지시로 보낸 글"
+        ordering = ["-id"]
+
+
 class QuizState(models.Model):
     """그 방에서 풀던 기출문제. 방마다 한 줄."""
 
@@ -299,10 +339,6 @@ class Summary(models.Model):
 
 
 LINK_DAYS = 30
-
-
-def link_token():
-    return secrets.token_hex(16)
 
 
 def link_expiry():

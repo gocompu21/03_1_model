@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Message, Room
+from .models import Message, Outbound, Room
 
 
 class ReadOnlyAdmin(admin.ModelAdmin):
@@ -39,3 +39,9 @@ class MessageAdmin(ReadOnlyAdmin):
     @admin.display(description="답")
     def reply_short(self, obj):
         return obj.reply[:60]
+
+
+@admin.register(Outbound)
+class OutboundAdmin(ReadOnlyAdmin):
+    list_display = ("created_at", "target_name", "text", "status", "reason", "confirmed_at", "reported_at")
+    list_filter = ("status",)
