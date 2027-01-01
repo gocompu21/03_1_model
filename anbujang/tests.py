@@ -2001,7 +2001,7 @@ class RouterTests(TestCase):
     def test_only_allowed_functions(self):
         d = self.decide([("find_questions", {}), ("talk", {})], "안녕")
         self.assertEqual((d.calls, d.input_tokens, d.output_tokens), ({"talk": {}}, 5, 2))
-        self.assertEqual(self.names, {"look_up", "show_picture", "talk", "recall_talk", "remember"})
+        self.assertEqual(self.names, {"look_up", "show_picture", "find_videos", "talk", "recall_talk", "remember"})
         self.assertNotIn("find_questions", self.config.system_instruction)
         self.assertIsNone(self.decide([("find_questions", {})], "기출"))
         self.decide([("talk", {})], "안녕", quiz_on=True)

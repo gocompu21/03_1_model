@@ -28,7 +28,7 @@ from django.utils.crypto import constant_time_compare
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 
-from . import digest as digests, gemini, library, memory, outbound, photos, pictures, quiz, reading, rooms as known_rooms, router, title, usage
+from . import digest as digests, gemini, library, memory, outbound, photos, pictures, quiz, reading, rooms as known_rooms, router, title, usage, videos
 from .models import Memory, Message, Outbound, Photo, PhotoLink, QuizState, Room, Setting
 
 try:
@@ -670,7 +670,8 @@ def _compose(message, jpeg, started, setting, draft=None):
     state = quiz.active(room) if quiz_on else None
     asked_at = time.monotonic()
     # 다른 방에서 읽어 온 글은 할 일을 고르는 데 넣지 않는다. 그 안의 말이 지시가 되지 않게
-    before = [(asked, reading.stub(m) if is_owner and reading.mark(m) else reply) for m, (asked, reply) in zip(earlier, history)]
+    # 유튜브 제목도 남이 쓴 글이라 넣지 않는다
+    before = [(asked, reading.stub(m) if is_owner and reading.mark(m) else videos.stub(m) if videos.mark(m) else reply) for m, (asked, reply) in zip(earlier, history)]
     decision = router.decide(said, before, quiz_on, state, has_photo=jpeg is not None,
                              is_group=room.is_group, is_owner=is_owner, draft=draft)
     message.timings["router"] = _ms(asked_at)  # 실패해 기다리기만 한 시간도 든다
@@ -702,6 +703,15 @@ def _compose(message, jpeg, started, setting, draft=None):
             _routed_only(message, decision)
             message.reply, state = quiz.act(room, state, name, args, text)
             return Extra(state=state)
+    if "find_videos" in calls:
+        _count_tokens(message, decision)
+        found = videos.recommend(message, calls["find_videos"], started)
+        message.input_tokens += found.input_tokens
+        message.output_tokens += found.output_tokens
+        return Extra()
+    if decision is None and videos.ASKED.search(text):
+        message.reply = videos.FAILED  # 찾지 않고 찾은 것처럼 답하지 않게
+        return Extra()
     if "ask_back" in calls:
         _routed_only(message, decision)
         question = calls["ask_back"].get("question")

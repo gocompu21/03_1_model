@@ -273,7 +273,7 @@ class Message(models.Model):
         """'뜻 판단 0.6초, 자료 0.1초, 답 2.1초, 그 밖 0.2초'"""
         if not self.timings:
             return ""
-        spent = {"뜻 판단": self.timings.get("router"), "자료": self.search_ms, "답": self.timings.get("answer")}
+        spent = {"뜻 판단": self.timings.get("router"), "자료": self.search_ms, "영상": self.timings.get("video"), "답": self.timings.get("answer")}
         spent["그 밖"] = max((self.elapsed_ms or 0) - sum(ms or 0 for ms in spent.values()), 0)
         text = ", ".join(f"{name} {ms / 1000:.1f}초" for name, ms in spent.items() if ms is not None)
         faults = self.timings.get("faults")
