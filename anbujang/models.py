@@ -127,7 +127,7 @@ def photo_storage():
 
 
 class Photo(models.Model):
-    """글과 함께 온 사진. 오래되어 파일을 지우면 file 이 비고 줄은 남는다."""
+    """카톡으로 받은 사진. 지우지 않는다."""
 
     room = models.ForeignKey(
         Room, on_delete=models.PROTECT, related_name="photos", verbose_name="방"
@@ -135,6 +135,11 @@ class Photo(models.Model):
     client_id = models.CharField("앱 고유값", max_length=100)
     file = models.FileField("파일", storage=photo_storage, upload_to="%Y%m", blank=True)
     created_at = models.DateTimeField("저장 시각", default=timezone.now)
+    sender = models.CharField("보낸 사람", max_length=100, blank=True)
+    sent_at = models.DateTimeField("보낸 시각", null=True, blank=True)
+    size = models.PositiveIntegerField("파일 크기(바이트)", default=0)
+    # 사진이 글보다 먼저 오기도 해서 글을 찾기 전에도 적어 둔다
+    message_client_id = models.CharField("함께 온 글의 앱 고유값", max_length=100, blank=True, db_index=True)
 
     class Meta:
         verbose_name = "사진"

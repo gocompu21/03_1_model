@@ -1,0 +1,33 @@
+{% extends "anbujang/settings.html" %}
+{% block title %}받은 사진{% endblock %}
+{% block detail %}
+        <a class="b back" href="{% url 'anbujang_panel:settings' %}">목록으로</a>
+        <h2>받은 사진</h2>
+        {% include "anbujang/_photo_space.html" %}
+        <p class="sub">새로 받은 것부터 보입니다. 누르면 크게 볼 수 있습니다. 저절로 지워지지 않습니다.</p>
+        {% if page.paginator.count %}
+        <ul class="grid">
+            {% for p in page %}
+            <li>
+                <a class="shot" href="{% url 'anbujang_panel:photo' p.pk %}" data-full="{% url 'anbujang_panel:photo' p.pk %}" aria-label="{{ p.sent_at|default:p.created_at|date:'n월 j일 H:i' }} {{ p.sender }} 사진 크게 보기"><img src="{% url 'anbujang_panel:photo_small' p.pk %}" alt="{{ p.sender }} 님이 보낸 사진" loading="lazy"></a>
+                <strong>{{ p.room.name }}</strong>
+                <span class="sub">{% if p.room.is_group %}단톡방{% if p.sender %}, {{ p.sender }}{% endif %}{% else %}1:1{% endif %}</span>
+                <span class="sub">{{ p.sent_at|default:p.created_at|date:"Y-m-d H:i" }}</span>
+                <a class="save" href="{% url 'anbujang_panel:photo' p.pk %}?download=1">내려받기</a>
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p class="none">아직 받은 사진이 없습니다.</p>
+        {% endif %}
+        {% if page.has_other_pages %}
+        <div class="pager" role="navigation" aria-label="사진 쪽 넘기기">
+            {% if page.has_previous %}<a class="b" href="?page={{ page.previous_page_number }}">새 사진</a>{% else %}<span></span>{% endif %}
+            <span>{{ page.number }} / {{ page.paginator.num_pages }}쪽</span>
+            {% if page.has_next %}<a class="b" href="?page={{ page.next_page_number }}">지난 사진</a>{% else %}<span></span>{% endif %}
+        </div>
+        {% endif %}
+{% endblock %}
+{% block script %}
+    {% include "anbujang/_lightbox.html" %}
+{% endblock %}

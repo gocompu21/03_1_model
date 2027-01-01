@@ -13,7 +13,7 @@ from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db.models import Case, Exists, F, OuterRef, Q, When
+from django.db.models import Case, Count, Exists, F, OuterRef, Q, Sum, When
 from django.http import FileResponse, Http404, HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -22,10 +22,11 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
-from . import gemini, library, memory, pretty, usage, views
+from . import gemini, library, memory, photos, pretty, usage, views
 from .models import LINK_DAYS, Memory, Message, Photo, Room, Setting, Summary
 
 PAGE_SIZE = 20
+PHOTO_PAGE_SIZE = 24
 NEARLY_FULL = 80  # 하루 상한의 몇 %부터 얼마 안 남았다고 알릴지
 ROOM_TALKS = 30  # 방의 대화창 한 쪽에 보일 글
 
@@ -156,6 +157,7 @@ def _chat(talks, owner_room, single=False):
     오른쪽이고, 대표님 방을 정하지 않았거나 이름이 다르면 왼쪽에 이름과 함께 둔다.
     """
     owner = owner_room.name.strip() if owner_room else None
+    shots = _photos_of(talks)
     rows = []
 
     def add(m, side, who, at, is_reply=False, note=""):
@@ -163,7 +165,7 @@ def _chat(talks, owner_room, single=False):
             "m": m, "side": side, "who": who, "at": timezone.localtime(at), "is_reply": is_reply, "note": note,
             "html": pretty.dress(m.reply if is_reply else m.text, answer=is_reply),
             "kind": pretty.kind(m.text) if m.room.is_group and not is_reply else "",
-            "photos": [m.photo] if m.photo and not is_reply else [],
+            "photos": [] if is_reply else shots[m.pk],
         })
 
     for m in sorted(talks, key=lambda m: (m.talk_at, m.pk)):
@@ -180,6 +182,19 @@ def _chat(talks, owner_room, single=False):
         row["first"] = row["new_day"] or any(before[k] != row[k] for k in ("side", "who", "is_reply"))
         before = row
     return rows
+
+
+def _photos_of(talks):
+    """글마다 함께 온 사진 모두. 글에는 첫 장만 적혀 있고 나머지는 글의 앱 고유값으로 찾는다."""
+    found = {m.pk: [m.photo] if m.photo else [] for m in talks}
+    of = {(m.room_id, m.client_id): m for m in talks}
+    for photo in Photo.objects.filter(
+        room__in={m.room_id for m in talks}, message_client_id__in=[m.client_id for m in talks]
+    ).exclude(file="").order_by("pk"):
+        m = of.get((photo.room_id, photo.message_client_id))
+        if m and photo.pk != m.photo_id:
+            found[m.pk].append(photo)
+    return found
 
 
 def _messages():
@@ -298,6 +313,7 @@ def settings_page(request, part=None):
     if part == "usage":
         frame.update(
             limit_reply=views.LIMIT_REPLY,
+            **_photo_space(),
             periods=[
                 ("오늘", usage.summary(usage.today_start())),
                 ("이번 달", usage.summary(usage.month_start())),
@@ -357,13 +373,50 @@ def help_page(request, part=None):
 @staff_member_required
 @never_cache
 def photo(request, pk):
+    row = get_object_or_404(Photo.objects.exclude(file=""), pk=pk)
+    when = timezone.localtime(row.sent_at or row.created_at)
     try:
         return FileResponse(
-            get_object_or_404(Photo.objects.exclude(file=""), pk=pk).file.open("rb"),
+            row.file.open("rb"),
             content_type="image/jpeg",
+            as_attachment=request.GET.get("download") == "1",
+            filename=f"카톡사진_{when:%Y%m%d_%H%M}_{row.pk}.jpg",
         )
     except FileNotFoundError:
         raise Http404 from None
+
+
+@login_required
+@staff_member_required
+@never_cache
+def photo_small(request, pk):
+    row = get_object_or_404(Photo.objects.exclude(file=""), pk=pk)
+    try:
+        return FileResponse(open(photos.small(row), "rb"), content_type="image/jpeg")
+    except OSError:
+        raise Http404 from None
+
+
+@login_required
+@staff_member_required
+@never_cache
+def photo_list(request):
+    rows = Photo.objects.exclude(file="").select_related("room").order_by("-created_at", "-pk")
+    return render(request, "anbujang/photo_list.html", {
+        **_frame("settings", opened=True, part="photos", parts=SETTING_PARTS),
+        "page": Paginator(rows, PHOTO_PAGE_SIZE).get_page(request.GET.get("page")),
+        **_photo_space(),
+    })
+
+
+def _photo_space():
+    free, percent = photos.disk()
+    return {
+        "photo_total": Photo.objects.exclude(file="").aggregate(n=Count("pk"), size=Sum("size", default=0)),
+        "disk_free": free,
+        "disk_percent": percent,
+        "disk_low": free < photos.MIN_FREE,
+    }
 
 
 @login_required

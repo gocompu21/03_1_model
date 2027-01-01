@@ -5,6 +5,7 @@
         {% for key, name in parts.items %}
         <div class="item plain{% if key == part %} sel{% endif %}"><a href="{% url 'anbujang_panel:settings' key %}"{% if key == part %} aria-current="true"{% endif %}><strong>{{ name }}</strong></a></div>
         {% endfor %}
+        <div class="item plain{% if part == 'photos' %} sel{% endif %}"><a href="{% url 'anbujang_panel:photo_list' %}"{% if part == 'photos' %} aria-current="true"{% endif %}><strong>받은 사진</strong></a></div>
 {% endblock %}
 {% block detail %}
         <a class="b back" href="{% url 'anbujang_panel:settings' %}">목록으로</a>
@@ -34,6 +35,9 @@
                     <tr><th scope="row"><strong>받은 토큰</strong><span class="sub">답과, 답을 생각하는 데 쓴 양</span></th>{% for name, s in periods %}<td>{{ s.output_tokens|intcomma }}</td>{% endfor %}</tr>
                 </tbody>
             </table>
+        <h3>받은 사진</h3>
+        {% include "anbujang/_photo_space.html" %}
+        <p><a class="b" href="{% url 'anbujang_panel:photo_list' %}">받은 사진 모아 보기</a></p>
         {% elif part == 'names' %}
         <h2>대표님 방과 알림</h2>
         <form class="row" method="post" action="{% url 'anbujang_panel:save_owner' %}">

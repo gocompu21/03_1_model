@@ -14,7 +14,7 @@ from django.utils import timezone
 from django.utils.html import strip_tags
 
 from . import pretty, usage
-from .models import Message, Room, Setting
+from .models import Message, Photo, Room, Setting
 
 PANEL = "/dashboard/anbujang/"
 PAGES = ["", "log/", "settings/", "settings/usage/", "settings/names/", "settings/rules/", "settings/memory/",
@@ -253,6 +253,25 @@ class PanelPageTests(TestCase):
         rows = self.client.get(PANEL + f"room/{self.group.pk}/?show=all").context["rows"]
         self.assertEqual([(row["m"].text, row["is_reply"]) for row in rows],
                          [("늦게 온 물음", False), ("그 사이 글", False), ("늦게 온 물음", True)])
+
+    def test_every_photo_of_a_message_shows(self):
+        def photo(name, room=self.room, **kw):
+            return Photo.objects.create(room=room, client_id=name, file=f"{name}.jpg", **kw)
+
+        first = photo("a", message_client_id="p1")
+        m = self.add("사진 셋", "logged", photo=first)
+        more = [photo(n, message_client_id=m.client_id) for n in "bc"]
+        other = photo("d", room=self.group, message_client_id=m.client_id)
+        for page in (f"room/{self.room.pk}/?show=all", f"log/{m.pk}/"):
+            r = self.client.get(PANEL + page)
+            self.assertEqual(r.context["rows"][0]["photos"], [first, *more])
+            self.assertContains(r, f"photos/{more[1].pk}/small/")
+            self.assertNotContains(r, f"photos/{other.pk}/")
+
+    def test_photo_list_is_in_settings(self):
+        r = self.client.get(f"{PANEL}photos/")
+        self.assertContains(r, "아직 받은 사진이 없습니다")
+        self.assertContains(r, 'aria-current="true"><strong>받은 사진</strong>')
 
     def test_chat_marks(self):
         """답이 없는 까닭과 하루가 바뀐 줄, 눌러야 보이는 기록"""

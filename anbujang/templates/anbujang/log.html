@@ -60,6 +60,7 @@
         {% endif %}
 {% endblock %}
 {% block script %}
+    {% include "anbujang/_lightbox.html" %}
     <script>
         document.querySelectorAll('.tools select').forEach(function (select) {
             select.addEventListener('change', function () { select.form.submit(); });
