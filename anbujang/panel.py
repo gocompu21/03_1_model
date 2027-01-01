@@ -30,7 +30,6 @@ from .models import LINK_DAYS, Digest, Memory, Message, Outbound, Photo, Room, S
 PAGE_SIZE = 20
 PHOTO_PAGE_SIZE = 24
 NEARLY_FULL = 80  # 하루 상한의 몇 %부터 얼마 안 남았다고 알릴지
-ONLY_PHOTO = re.compile(r"(?:사진|묶음 ?사진)(?: ?\d+장)?[을를] 보냈습니다\.?")  # 사진만 온 알림 글
 ROOM_TALKS = 30  # 방의 대화창에 한 번에 가져올 글
 
 # 방의 상태 셋
@@ -191,7 +190,7 @@ def _chat(talks, owner_room, single=False):
         quiet = m.is_silent or (single and m.status not in ANSWERED)
         side, note = "right" if mine else "left", m.status_text if quiet else ""
         # 카톡처럼 사진은 말풍선 없이 따로, 함께 쓴 글은 그 아래 말풍선에
-        alone = bool(shots[m.pk]) and bool(ONLY_PHOTO.fullmatch(m.text.strip()))
+        alone = bool(shots[m.pk]) and bool(photos.ONLY_PHOTO.fullmatch(m.text.strip()))
         if shots[m.pk]:
             add(m, side, m.sender, m.talk_at, part="p", note=note if alone else "")
         if not alone:

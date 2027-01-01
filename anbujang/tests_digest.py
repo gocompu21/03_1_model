@@ -424,9 +424,9 @@ class DigestTests(TestCase):
         self.assertContains(r, "오전 7시 30분에 보냅니다")
         setting = Setting.load()
         self.assertEqual((setting.digest_on, setting.digest_minute, setting.digest_logged), (True, 450, False))
-        self.assertContains(self.client.get(f"{PANEL}room/{self.logged.pk}/"), "구글로도 보내지 않습니다")
+        self.assertContains(self.client.get(f"{PANEL}room/{self.logged.pk}/"), "저장만 합니다. 대표님이 대표님 방에서")
         self.client.post(PANEL + "digest/", {"digest_on": "on", "digest_minute": "480", "digest_logged": "on"})
-        self.assertContains(self.client.get(f"{PANEL}room/{self.logged.pk}/"), "아침 정리를 만들 때만")
+        self.assertContains(self.client.get(f"{PANEL}room/{self.logged.pk}/"), "아침 정리를 만들 때와 대표님이")
         for bad in ("451", "720", "", "x"):
             self.assertContains(self.client.post(PANEL + "digest/", {"digest_minute": bad}, follow=True), "바꾸지 않았습니다")
         self.assertEqual(Setting.load().digest_minute, 480)

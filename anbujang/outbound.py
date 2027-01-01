@@ -34,6 +34,8 @@ AGREE = re.compile(r"보내|응|네|예|그래|좋|맞|ok|오케이|ㅇㅇ|ㅇ�
 DOUBT = re.compile(r"\?|말고|말아|말라|지\s*마|안\s|않|아니|바꾸|바꿔|고쳐|고치|빼|넣|추가|잠깐|나중|내일|이따|있다가|기다|예약|\d\s*시|분\s*뒤|까\b")
 ORDER = re.compile(r"(?:방|에|에게|한테|께|님)\s.*(?:보내\s*(?:줘|라|주|봐)|전해\s*(?:줘|라|주)|전달해)")
 
+PICK = re.compile(r"\s*(\d)\s*(?:번(?:\s*방)?)?(?:이?[요야]|에|으로)?[\s.!]*")  # 여러 방 가운데 고르는 번호
+
 GUIDE = "보내시려면 '보내', 고치시려면 고칠 곳을, 그만두시려면 '아니'라고 해 주세요."
 AGAIN = "아직 보내지 않았습니다. " + GUIDE
 CANCELLED = "네, 보내지 않겠습니다."
@@ -94,7 +96,7 @@ def shortcut(draft, text):
         return "yes" if reads_as_yes(draft, text) else None
     rooms = list(Room.objects.filter(pk__in=draft.choices))
     rooms.sort(key=lambda r: draft.choices.index(r.pk))
-    number = re.fullmatch(r"\s*(\d)\s*(?:번(?:\s*방)?)?(?:이?[요야]|에|으로)?[\s.!]*", text)
+    number = PICK.fullmatch(text)
     if number:
         return rooms[int(number[1]) - 1] if 0 < int(number[1]) <= len(rooms) else None
     same = [r for r in rooms if _plain(r.name) == _plain(text)]

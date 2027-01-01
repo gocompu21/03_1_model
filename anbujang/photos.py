@@ -8,6 +8,7 @@ import base64
 import binascii
 import io
 import os
+import re
 import shutil
 import uuid
 
@@ -24,6 +25,7 @@ MAX_SIDE = 1600
 MIMES = {"image/jpeg", "image/png", "image/webp"}
 FORMATS = ("JPEG", "PNG", "WEBP")
 SMALL_SIDE = 320  # 모아 보기의 작은 그림
+ONLY_PHOTO = re.compile(r"(?:사진|묶음 ?사진)(?: ?\d+장)?[을를] 보냈습니다\.?")  # 사진만 온 알림 글
 MIN_FREE = 2 * 1024**3  # 디스크가 이보다 적게 남으면 사진을 더 받지 않는다. 다 차면 사이트가 멈춘다
 
 

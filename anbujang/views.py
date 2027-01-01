@@ -28,7 +28,7 @@ from django.utils.crypto import constant_time_compare
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 
-from . import digest as digests, gemini, library, memory, outbound, photos, pictures, quiz, rooms as known_rooms, router, usage
+from . import digest as digests, gemini, library, memory, outbound, photos, pictures, quiz, reading, rooms as known_rooms, router, usage
 from .models import Memory, Message, Outbound, Photo, PhotoLink, QuizState, Room, Setting
 
 try:
@@ -588,6 +588,8 @@ def _quiz_shortcut(room, setting, text):
     """풀던 문제가 있고 뜻이 하나뿐인 짧은 말이면 (풀던 문제, 할 일, 값)."""
     if room.is_group or not quiz.allowed(room, setting.is_owner(room)):
         return None  # 단톡방 글은 짧아도 안부장에게 한 말인지 먼저 본다
+    if setting.is_owner(room) and reading.picked(room, text):
+        return None  # 어느 방의 글을 볼지 여쭌 것의 대답이다
     state = quiz.active(room)
     short = state and quiz.shortcut(text)
     return (state, *short) if short else None
@@ -641,6 +643,10 @@ def _compose(message, jpeg, started, setting, draft=None):
     if is_owner and not jpeg and digests.is_ack(message):
         message.reply, message.model_name = digests.ACK, ""
         return Extra()
+    picked = reading.picked(room, text) if is_owner and not jpeg else None
+    if picked:
+        todo, asked = picked
+        return _read_room(message, todo, asked, memory.turns(message), started)
     short = None if jpeg else _quiz_shortcut(room, setting, text)
     if short:
         state, name, args = short
@@ -657,7 +663,9 @@ def _compose(message, jpeg, started, setting, draft=None):
     quiz_on = quiz.allowed(room, is_owner)
     state = quiz.active(room) if quiz_on else None
     asked_at = time.monotonic()
-    decision = router.decide(memory.said(message), history, quiz_on, state, has_photo=jpeg is not None,
+    # 다른 방에서 읽어 온 글은 할 일을 고르는 데 넣지 않는다. 그 안의 말이 지시가 되지 않게
+    before = [(said, reading.stub(m) if is_owner and reading.mark(m) else reply) for m, (said, reply) in zip(earlier, history)]
+    decision = router.decide(memory.said(message), before, quiz_on, state, has_photo=jpeg is not None,
                              is_group=room.is_group, is_owner=is_owner, draft=draft)
     message.timings["router"] = _ms(asked_at)  # 실패해 기다리기만 한 시간도 든다
     calls = decision.calls if decision else {}
@@ -669,6 +677,16 @@ def _compose(message, jpeg, started, setting, draft=None):
         raise NotCalled("" if decision else "router_failed")
 
     if is_owner:
+        if "read_room" in calls:
+            _count_tokens(message, decision)
+            todo, message.reply = reading.start(message, calls["read_room"], earlier)
+            if todo:
+                return _read_room(message, todo, text, earlier, started, sending="send_message" in calls)
+            message.model_name = settings.ANBUJANG_ROUTER_MODEL
+            return Extra()
+        if decision is None and not draft and not outbound.ORDER.search(text) and reading.ASKED.search(text):
+            message.reply = reading.FAILED  # 읽지 않고 읽은 것처럼 답하지 않게
+            return Extra()
         extra = _send_calls(message, calls, decision, draft, jpeg, earlier)
         if extra:
             return extra
@@ -748,6 +766,24 @@ def _compose(message, jpeg, started, setting, draft=None):
     if decision:
         _count_tokens(message, decision)
     return Extra(found.items)
+
+
+def _read_room(message, todo, asked, earlier, started, sending=False):
+    """다른 방의 글을 읽고 답한다. sending: 보내라는 말도 함께 하셨다."""
+    message.timings["read"] = todo
+    history = [(m.text, m.reply) for m in earlier[-router.TURNS:]]
+    left = ANSWER_WITHIN - (time.monotonic() - started)
+    asked_at = time.monotonic()
+    try:
+        message.reply, made = reading.answer(message, todo, asked, history, max(10, min(settings.ANBUJANG_TIMEOUT, left)))
+    finally:
+        message.timings["answer"] = _ms(asked_at)
+    if sending:
+        message.reply += f"\n\n{reading.LATER_SEND}"
+    if made:
+        message.input_tokens = (message.input_tokens or 0) + (made.input_tokens or 0)
+        message.output_tokens = (message.output_tokens or 0) + (made.output_tokens or 0)
+    return Extra()
 
 
 def _send_calls(message, calls, decision, draft, jpeg, earlier):

@@ -67,7 +67,7 @@
             <p><label><input type="checkbox" name="digest_on"{% if setting.digest_on %} checked{% endif %}> 아침마다 보내기</label></p>
             <p><label for="digest_minute">보낼 시각</label> <select id="digest_minute" name="digest_minute">{% for value, name in minutes %}<option value="{{ value }}"{% if value == setting.digest_minute %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></p>
             <p><label><input type="checkbox" name="digest_logged"{% if setting.digest_logged %} checked{% endif %}> '기록만'인 방도 정리에 넣기</label></p>
-            <p class="sub">정리를 만들 때 그날 온 글을 구글 제미나이로 보냅니다. 단톡방은 다른 분들의 글까지 모두입니다. '기록만'인 방의 글은 이때만 보내고, 여기를 끄시면 보내지 않습니다. 사진은 보내지 않습니다.</p>
+            <p class="sub">정리를 만들 때 그날 온 글을 구글 제미나이로 보냅니다. 단톡방은 다른 분들의 글까지 모두입니다. '기록만'인 방의 글은 이때와 대표님이 그 방 내용을 물으실 때만 보내고, 여기를 끄시면 물으실 때만 보냅니다. 사진은 보내지 않습니다.</p>
             <p><button class="b main">저장</button></p>
         </form>
         {% if shown %}
@@ -149,12 +149,12 @@
         <table class="rules">
             <tbody>
                 <tr><th scope="row">답하는 방</th><td>{% for room in rooms %}<div>{{ room.name }} ({% if room.is_group %}단톡방{% else %}1:1{% endif %})</div>{% endfor %}<span class="sub">1:1 방은 그 상대의 글에 모두, 단톡방은 누가 부르든 안부장에게 한 말에만 답합니다.</span></td></tr>
-                <tr><th scope="row">기록만 하는 방</th><td>{% for room in log_rooms %}<div>{{ room.name }} ({% if room.is_group %}단톡방{% else %}1:1{% endif %})</div>{% empty %}없음{% endfor %}<span class="sub">답은 전혀 보내지 않고 올라온 글을 모두 저장합니다.{% if setting.digest_logged %} 아침 정리를 만들 때만 글을 구글 제미나이로 보냅니다.{% endif %}</span></td></tr>
+                <tr><th scope="row">기록만 하는 방</th><td>{% for room in log_rooms %}<div>{{ room.name }} ({% if room.is_group %}단톡방{% else %}1:1{% endif %})</div>{% empty %}없음{% endfor %}<span class="sub">답은 전혀 보내지 않고 올라온 글을 모두 저장합니다. {% if setting.digest_logged %}아침 정리를 만들 때와 {% endif %}대표님이 그 방 내용을 물으실 때만 글을 구글 제미나이로 보냅니다.</span></td></tr>
                 <tr><th scope="row">부르는 말</th><td>1:1 방은 없음, 단톡방은 '안부장'<span class="sub">단톡방에서는 글에 이 말이 없으면 저장만 하고, 나중에 안부장이 답할 때 최근 글로 참고합니다. 이 말이 든 글은 안부장에게 한 말인지 제미나이가 먼저 보고, 아니거나 애매하면 답하지 않습니다.</span></td></tr>
                 <tr><th scope="row">부르는 이름</th><td>{% if owner_room %}{{ owner_room.name }} 방은 '대표님'{% else %}대표님 방이 정해져 있지 않음{% endif %}<span class="sub">다른 방에서는 이름에 '님'을 붙입니다. 거기서는 대표님의 일정이나 다른 대화를 아는 것처럼 말하지 않게 합니다.</span></td></tr>
                 <tr><th scope="row">하루 상한</th><td>{{ quota.limit }}건<span class="sub">한국 시각 밤 12시 기준. 1:1 방의 "응", "고마워" 같은 짧은 글도 답하면 한 건입니다. 기출을 풀며 "3번", "다음"처럼 짧게 하신 말은 제미나이를 쓰지 않아 세지 않습니다. '하루 상한과 사용량'에서 바꿀 수 있습니다.</span></td></tr>
                 <tr><th scope="row">1분 제한</th><td>서버 {{ server_rate }}건, 폰 앱 5건<span class="sub">폰 앱이 먼저 걸립니다. 넘은 글에는 답하지 않습니다. 잇달아 보내신 글은 묶어서 한 번에 답할 수 있습니다.</span></td></tr>
-                <tr><th scope="row">앞 대화 참고</th><td>최근 {{ history_turns }}번 남짓은 그대로, 그 앞은 요약해서<span class="sub">같은 방의 대화만 봅니다. "전에 말한 ○○"처럼 옛일을 물으시면 그 방의 옛 대화를 찾아봅니다. 비밀번호나 카드번호가 든 글은 빼고 봅니다.</span></td></tr>
+                <tr><th scope="row">앞 대화 참고</th><td>최근 {{ history_turns }}번 남짓은 그대로, 그 앞은 요약해서<span class="sub">같은 방의 대화만 봅니다. 대표님 방에서 "○○ 방 내용 정리해 줘"라고 하실 때만 그 방의 글을 읽습니다. "전에 말한 ○○"처럼 옛일을 물으시면 그 방의 옛 대화를 찾아봅니다. 비밀번호나 카드번호가 든 글은 빼고 봅니다.</span></td></tr>
                 <tr><th scope="row">기억해 두기</th><td>방마다 {{ max_notes }}가지까지<span class="sub">"기억해 둬"라고 하신 말을 그 방에서만 씁니다. 비밀번호, 카드번호, 주민번호 같은 것은 기억해 두지 않습니다. 알림은 맞추지 못합니다.</span></td></tr>
                 <tr><th scope="row">기출문제</th><td>{% if quiz_rooms == "all" %}모든 방{% elif quiz_rooms == "direct" %}1:1 방{% else %}대표님 방에서만{% endif %}<span class="sub">풀던 문제는 1시간 동안 기억합니다. 그림이나 표가 있는 문제는 카톡으로 보여 드릴 수 없어 뺍니다.</span></td></tr>
                 <tr><th scope="row">studynamu 자료</th><td>한 번에 {{ material_chars|intcomma }}자까지<span class="sub">용어 사전, 기본서, 기출문제에서 맞는 글을 찾아 함께 넘깁니다. 답 끝에 "근거: 기본서 솔나방"처럼 쓴 자료를 적고, 못 찾으면 일반 지식으로 답했다고 밝힙니다. 무엇을 넘겼는지는 대화 기록에 나옵니다.</span></td></tr>

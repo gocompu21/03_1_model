@@ -220,6 +220,7 @@ class Message(models.Model):
     source_note = models.CharField("답 끝의 근거", max_length=300, blank=True)
     search_ms = models.PositiveIntegerField("자료 찾은 시간(ms)", null=True, blank=True)
     # {"router": 뜻 판단 ms, "answer": 답 ms, "faults": 메모리가 모자라 디스크에서 되읽은 횟수}. 늦은 까닭을 나중에 알아보려고 남긴다
+    # "read" 는 대표님이 물으신 다른 방의 번호와 기간(reading.py)이다
     timings = models.JSONField("단계별 시간", default=dict, blank=True)
     error_code = models.CharField("오류 코드", max_length=50, blank=True)
 

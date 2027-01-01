@@ -55,7 +55,7 @@
 
         <div class="switch">
             <strong class="dot {{ mode }}">{% if room.deleted_at %}숨긴 방, 꺼짐{% elif mode == 'answer' %}답하기{% elif mode == 'log' %}기록만{% elif room.is_new %}새로 발견됨, 꺼짐{% else %}꺼짐{% endif %}</strong>
-            <span class="sub">{% if mode == 'off' %}글을 저장하지도, 답하지도 않습니다.{% elif mode == 'log' %}이 방에는 아무 글도 보내지 않고, 올라온 글을 모두 저장만 합니다. {% if setting.digest_logged %}아침 정리를 만들 때만 글을 구글 제미나이로 보냅니다('설정'의 '아침 정리'에서 끌 수 있습니다).{% else %}구글로도 보내지 않습니다.{% endif %}{% elif room.is_group %}'안부장'을 불러 한 말에만 답합니다. 답하지 않은 글도 모두 저장합니다.{% else %}오는 글마다 답하고 모두 저장합니다.{% endif %} 바꾸신 것은 폰 앱에 최대 5분 뒤 반영됩니다.</span>
+            <span class="sub">{% if mode == 'off' %}글을 저장하지도, 답하지도 않습니다.{% elif mode == 'log' %}이 방에는 아무 글도 보내지 않고, 올라온 글을 모두 저장만 합니다. {% if setting.digest_logged %}아침 정리를 만들 때와 대표님이 대표님 방에서 이 방 내용을 물으실 때만 글을 구글 제미나이로 보냅니다(아침 정리는 '설정'에서 끌 수 있습니다).{% else %}대표님이 대표님 방에서 이 방 내용을 물으실 때만 글을 구글 제미나이로 보냅니다.{% endif %}{% elif room.is_group %}'안부장'을 불러 한 말에만 답합니다. 답하지 않은 글도 모두 저장합니다.{% else %}오는 글마다 답하고 모두 저장합니다.{% endif %} 바꾸신 것은 폰 앱에 최대 5분 뒤 반영됩니다.</span>
             {% if room.deleted_at %}
             <form method="post" action="{% url 'anbujang_panel:restore_room' room.pk %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><button class="b" aria-label="{{ room.name }} 방 되돌리기">되돌리기</button></form>
             {% else %}
@@ -156,7 +156,7 @@
     <dialog id="tell" aria-labelledby="tell-title">
         <h3 id="tell-title"><span id="tell-kind"></span> '<span id="tell-name"></span>'<span id="tell-ask"></span></h3>
         <p class="warn" id="tell-direct">이 방에서 상대가 보내는 글마다 안부장이 답하고, 그 글은 저장되고 구글로 넘어갑니다.</p>
-        <p class="warn" id="tell-group"><strong>단톡방은 다른 분들의 글도 모두 저장됩니다.</strong> 안부장을 부르지 않은 글도 저장되고, 안부장이 답할 때와 아침 정리를 만들 때 구글로 넘어갑니다. AI가 답한다는 것과 함께 방 사람들에게 미리 알려 주세요.</p>
+        <p class="warn" id="tell-group"><strong>단톡방은 다른 분들의 글도 모두 저장됩니다.</strong> 안부장을 부르지 않은 글도 저장되고, 안부장이 답할 때, 아침 정리를 만들 때, 대표님이 대표님 방에서 이 방 내용을 물으실 때 구글로 넘어갑니다. AI가 답한다는 것과 함께 방 사람들에게 미리 알려 주세요.</p>
         <p class="warn" id="tell-log">이 방에는 아무 글도 보내지 않습니다. <span></span></p>
         <form method="post" class="dialog-buttons">
             {% csrf_token %}
@@ -183,7 +183,7 @@
             document.getElementById('tell-direct').hidden = log || group;
             document.getElementById('tell-group').hidden = log || !group;
             document.getElementById('tell-log').hidden = !log;
-            document.querySelector('#tell-log span').textContent = group ? '다른 분들의 글을 포함해 모두 저장합니다. 아침 정리를 만들 때만 글을 구글 제미나이로 보냅니다.' : '상대가 보내는 글을 모두 저장합니다. 아침 정리를 만들 때만 글을 구글 제미나이로 보냅니다.';
+            document.querySelector('#tell-log span').textContent = group ? '다른 분들의 글을 포함해 모두 저장합니다. 아침 정리를 만들 때와 대표님이 대표님 방에서 이 방 내용을 물으실 때만 글을 구글 제미나이로 보냅니다.' : '상대가 보내는 글을 모두 저장합니다. 아침 정리를 만들 때와 대표님이 대표님 방에서 이 방 내용을 물으실 때만 글을 구글 제미나이로 보냅니다.';
             button.value = log ? 'log' : '1';
             button.textContent = log ? '확인했습니다, 기록만' : '확인했습니다, 답하기';
             tell.showModal();

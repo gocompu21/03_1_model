@@ -219,11 +219,15 @@ def _build(day, started):
         mine.update(status=Status.FAILED, reason=code[:50])
 
 
+def timed(rows):
+    """글마다 카톡에 온 때(talk_at). 관리 화면의 대화창(panel._messages)과 같은 때를 쓴다."""
+    wrong = Q(sent_at__gt=F("received_at")) | Q(sent_at__lt=datetime(2010, 1, 1, tzinfo=dt_timezone.utc))
+    return rows.annotate(talk_at=Case(When(wrong, then=F("received_at")), default=F("sent_at")))
+
+
 def gather(day, setting):
     """그날 카톡에 온 글을 방마다. 넘길 글이 너무 많으면 글이 많은 방의 앞쪽 글부터 뺀다."""
     start, end = _at(day, time(0)), _at(day + timedelta(days=1), time(0))
-    # 관리 화면의 대화창(panel._messages)과 같은 때를 쓴다
-    wrong = Q(sent_at__gt=F("received_at")) | Q(sent_at__lt=datetime(2010, 1, 1, tzinfo=dt_timezone.utc))
     owner = setting.owner_room
     names = {" ".join(n.split()) for n in (owner.name, *owner.old_names.values_list("name", flat=True))} if owner else set()
     rooms = []
@@ -231,9 +235,7 @@ def gather(day, setting):
         is_owner = setting.is_owner(room)
         if room.log_only and not is_owner and not setting.digest_logged:
             continue
-        rows = Message.objects.filter(room=room, received_at__gte=start).annotate(
-            talk_at=Case(When(wrong, then=F("received_at")), default=F("sent_at"))
-        ).filter(talk_at__gte=start, talk_at__lt=end).order_by("talk_at", "pk")
+        rows = timed(Message.objects.filter(room=room, received_at__gte=start)).filter(talk_at__gte=start, talk_at__lt=end).order_by("talk_at", "pk")
         if room.context_from:
             rows = rows.filter(received_at__gte=room.context_from)
         lines, total, secret = [], 0, 0
