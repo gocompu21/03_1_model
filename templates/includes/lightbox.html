@@ -151,8 +151,28 @@
     let lbDownX = 0;
     let lbDownY = 0;
 
+    // 작은 사진도 어느 정도 크게 보이게 한다.
+    // 가로 720 × 세로 600 상자에 닿을 때까지 키우되 화면(설명 자리 빼고)은 넘지 않는다
+    const LB_MIN_W = 720;
+    const LB_MIN_H = 600;
+
+    function fitLightbox() {
+        const w = lbImg.naturalWidth, h = lbImg.naturalHeight;
+        if (!w || !h || !lbOverlay.classList.contains('active')) return;
+        const capH = lbCap.offsetHeight ? lbCap.offsetHeight + 8 : 0;
+        const room = Math.min(lbContainer.clientWidth / w, (lbContainer.clientHeight - capH) / h);
+        const k = Math.min(room, Math.max(1, Math.min(LB_MIN_W / w, LB_MIN_H / h)));
+        lbImg.style.width = w * k + 'px';
+        lbImg.style.height = h * k + 'px';
+        updateLightboxTransform();
+    }
+
+    lbImg.addEventListener('load', fitLightbox);
+    window.addEventListener('resize', fitLightbox);
+
     // from: 누른 작은 사진. 선지 설명 사진이면 곁의 설명을 가져온다
     function openLightbox(src, from) {
+        lbImg.style.width = lbImg.style.height = '';
         lbImg.src = src;
         const item = from && from.closest && from.closest('.note-item, .note-diagram');
         const cap = item && item.querySelector('.note-cap');
@@ -164,6 +184,7 @@
         history.pushState({ lightbox: true }, '');
         lightboxHistoryPushed = true;
         lbOpenedAt = Date.now();
+        if (lbImg.complete) fitLightbox();
     }
 
     function closeLightbox() {
