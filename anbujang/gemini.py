@@ -2,6 +2,7 @@
 
 import logging
 import re
+import threading
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -200,12 +201,21 @@ def split_used(text):
     return USED.sub("", text), sorted({int(n) for n in re.findall(r"\d{1,2}", found[-1])})
 
 
-@lru_cache(maxsize=1)
+_making = threading.Lock()
+
+
 def client(api_key):
     """제미나이 연결. 답 하나에 두 번 묻고, 연결을 새로 만들 때마다 0.1초쯤 걸려 이어서 쓴다.
 
     제한 시간은 물을 때마다 config 의 http_options 로 준다.
     """
+    # 미리 준비하는 중(warm_up)에 물음이 오면 둘이 만들어지고, 버려진 쪽은 쓰는 도중에 닫힌다
+    with _making:
+        return _client(api_key)
+
+
+@lru_cache(maxsize=1)
+def _client(api_key):
     from google import genai
 
     return genai.Client(api_key=api_key)

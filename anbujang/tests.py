@@ -4,6 +4,8 @@ import json
 import os
 import re
 import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest import addModuleCleanup
@@ -37,7 +39,7 @@ def setUpModule():
 
     단톡방은 실패하면 답하지 않으므로, 부른 말로 보고 앞 낱말 방식과 같은 일을 고른 것으로 친다.
     """
-    def fake(text, history=(), quiz_on=False, state=None, has_photo=False, is_group=False):
+    def fake(text, history=(), quiz_on=False, state=None, has_photo=False, is_group=False, is_owner=False, draft=None):
         if not is_group:
             return None
         names = [{"names": [n]} for n in ("솔나방", "송충이") if n in text or (history and n in history[-1][0])]
@@ -1959,6 +1961,22 @@ class PickTests(PictureLinkTests):
         self.assertEqual(pictures.pick("x", "글").names, [])
 
 
+class ClientTests(TestCase):
+    def test_one_connection_even_when_made_at_once(self):
+        gemini._client.cache_clear()
+        self.addCleanup(gemini._client.cache_clear)
+        made = []
+
+        def slow(api_key):
+            time.sleep(0.05)
+            made.append(api_key)
+            return object()
+
+        with patch("google.genai.Client", side_effect=slow), ThreadPoolExecutor(4) as pool:
+            got = set(pool.map(gemini.client, ["k"] * 4))
+        self.assertEqual((len(made), len(got)), (1, 1))
+
+
 @override_settings(GEMINI_API_KEY="fake", ANBUJANG_ROUTER_MODEL="lite", ANBUJANG_ROUTER_THINKING="minimal")
 class RouterTests(TestCase):
     def decide(self, calls, *args, **kw):
@@ -2265,13 +2283,13 @@ class MemoryTests(TestCase):
 
     @override_settings(GEMINI_API_KEY="fake")
     def test_client_is_reused_and_warm_up_never_raises(self):
-        gemini.client.cache_clear()
-        self.addCleanup(gemini.client.cache_clear)
+        gemini._client.cache_clear()
+        self.addCleanup(gemini._client.cache_clear)
         with patch("google.genai.Client") as made:
             gemini.warm_up()
             self.assertIs(gemini.client("fake"), gemini.client("fake"))
             made.assert_called_once()
-            gemini.client.cache_clear()
+            gemini._client.cache_clear()
             made.side_effect = OSError("secret")
             with self.assertLogs("anbujang.gemini", "WARNING") as logs:
                 gemini.warm_up()
