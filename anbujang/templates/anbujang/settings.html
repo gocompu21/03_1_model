@@ -31,6 +31,7 @@
                     <tr><th scope="row"><strong>실패</strong><span class="sub">제미나이가 답을 주지 못한 건수</span></th>{% for name, s in periods %}<td>{{ s.failed|intcomma }}건</td>{% endfor %}</tr>
                     <tr><th scope="row"><strong>답 안 함</strong><span class="sub">단톡방에서 안부장에게 한 말이 아니라고 본 건수</span></th>{% for name, s in periods %}<td>{{ s.skipped|intcomma }}건</td>{% endfor %}</tr>
                     <tr><th scope="row"><strong>상한 안내</strong><span class="sub">하루 상한을 넘은 건수. 1:1 방에는 "내일 다시"라고 답하고, 단톡방에는 답하지 않습니다</span></th>{% for name, s in periods %}<td>{{ s.limited|intcomma }}건</td>{% endfor %}</tr>
+                    <tr><th scope="row"><strong>아침 정리</strong><span class="sub">정리를 만들려고 제미나이에 물은 건수</span></th>{% for name, s in periods %}<td>{{ s.digests|intcomma }}건</td>{% endfor %}</tr>
                     <tr><th scope="row"><strong>보낸 토큰</strong><span class="sub">토큰은 글자 양을 재는 단위로, 요금의 기준입니다. 질문과 앞 대화의 양</span></th>{% for name, s in periods %}<td>{{ s.input_tokens|intcomma }}</td>{% endfor %}</tr>
                     <tr><th scope="row"><strong>받은 토큰</strong><span class="sub">답과, 답을 생각하는 데 쓴 양</span></th>{% for name, s in periods %}<td>{{ s.output_tokens|intcomma }}</td>{% endfor %}</tr>
                 </tbody>
@@ -56,6 +57,45 @@
             <span>{{ sent_rows.number }} / {{ sent_rows.paginator.num_pages }}쪽</span>
             {% if sent_rows.has_next %}<a class="b" href="?page={{ sent_rows.next_page_number }}">지난 글</a>{% else %}<span></span>{% endif %}
         </div>
+        {% endif %}
+        {% elif part == 'digest' %}
+        <h2>아침 정리</h2>
+        <p class="sub">어제 하루 방마다 온 글을 정리해 아침에 대표님 방 카톡으로만 보내 드립니다. 어제 온 글이 없으면 보내지 않습니다. 안부장 폰이 꺼져 있거나 다시 켜진 뒤 대표님 글을 아직 못 받았으면 기다렸다가 보내고, 낮 12시가 지나면 여기에만 남깁니다.</p>
+        {% if setting.digest_on and not digest_to %}<p><strong>지금은 보낼 수 없습니다.</strong> <a href="{% url 'anbujang_panel:settings' 'names' %}">대표님 방</a>이 정해져 있고 '답하기'로 켜져 있어야 합니다.</p>{% endif %}
+        <form method="post" action="{% url 'anbujang_panel:save_digest' %}">
+            {% csrf_token %}
+            <p><label><input type="checkbox" name="digest_on"{% if setting.digest_on %} checked{% endif %}> 아침마다 보내기</label></p>
+            <p><label for="digest_minute">보낼 시각</label> <select id="digest_minute" name="digest_minute">{% for value, name in minutes %}<option value="{{ value }}"{% if value == setting.digest_minute %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></p>
+            <p><label><input type="checkbox" name="digest_logged"{% if setting.digest_logged %} checked{% endif %}> '기록만'인 방도 정리에 넣기</label></p>
+            <p class="sub">정리를 만들 때 그날 온 글을 구글 제미나이로 보냅니다. 단톡방은 다른 분들의 글까지 모두입니다. '기록만'인 방의 글은 이때만 보내고, 여기를 끄시면 보내지 않습니다. 사진은 보내지 않습니다.</p>
+            <p><button class="b main">저장</button></p>
+        </form>
+        {% if shown %}
+        <h3>{{ shown.day|date:"Y년 n월 j일 l" }} <span class="state{% if shown.status == 'failed' or shown.status == 'unknown' %} bad{% endif %}">{{ shown.get_status_display }}</span></h3>
+        <p class="sub">{% if shown.status == 'failed' %}{% if shown.reason == 'limit' %}하루 상한을 다 써서 만들지 못했습니다.{% else %}제미나이가 정리를 주지 못했습니다.{% endif %}{% else %}방 {{ shown.room_count }}곳, 글 {{ shown.total|intcomma }}건{% if shown.left_out %}, 그 가운데 {{ shown.left_out|intcomma }}건은 빼고 정리{% endif %}{% if shown.handed_at %}, {{ shown.handed_at|date:"n월 j일 H:i" }}에 앱에 넘김{% endif %}{% endif %}</p>
+        {% if shown.full %}<div class="sent"><div class="text">{{ shown.full }}</div></div>{% endif %}
+        {% if shown.full and shown.kakao != shown.full %}<p class="sub">카톡에는 {{ max_kakao|intcomma }}자에 맞춰 앞부분만 보냅니다.</p>{% endif %}
+        {% else %}
+        <p class="none">아직 만든 정리가 없습니다.</p>
+        {% endif %}
+        {% if digests %}
+        <h3>지난 정리</h3>
+        {% for d in digests %}<p><a href="?day={{ d.day|date:'Y-m-d' }}{% if digests.number > 1 %}&amp;page={{ digests.number }}{% endif %}"{% if d.pk == shown.pk %} aria-current="true"{% endif %}>{{ d.day|date:"n월 j일 l" }}</a> <span class="sub">{{ d.get_status_display }}</span></p>{% endfor %}
+        {% if digests.has_other_pages %}
+        <div class="pager" role="navigation" aria-label="지난 정리 쪽 넘기기">
+            {% if digests.has_previous %}<a class="b" href="?page={{ digests.previous_page_number }}">새 정리</a>{% else %}<span></span>{% endif %}
+            <span>{{ digests.number }} / {{ digests.paginator.num_pages }}쪽</span>
+            {% if digests.has_next %}<a class="b" href="?page={{ digests.next_page_number }}">지난 정리</a>{% else %}<span></span>{% endif %}
+        </div>
+        {% endif %}
+        {% endif %}
+        {% if days %}
+        <form class="row" method="post" action="{% url 'anbujang_panel:make_digest' %}">
+            {% csrf_token %}
+            <label for="day">정리가 없는 날</label>
+            <span><select id="day" name="day">{% for d in days %}<option value="{{ d|date:'Y-m-d' }}">{{ d|date:"n월 j일 l" }}</option>{% endfor %}</select> <button class="b">만들기</button></span>
+        </form>
+        <p class="sub">만드는 데 30초쯤 걸리고, 오늘 건수에 한 건으로 셉니다.</p>
         {% endif %}
         {% elif part == 'moved' %}
         <h2>옛 방에 잇기</h2>
@@ -109,7 +149,7 @@
         <table class="rules">
             <tbody>
                 <tr><th scope="row">답하는 방</th><td>{% for room in rooms %}<div>{{ room.name }} ({% if room.is_group %}단톡방{% else %}1:1{% endif %})</div>{% endfor %}<span class="sub">1:1 방은 그 상대의 글에 모두, 단톡방은 누가 부르든 안부장에게 한 말에만 답합니다.</span></td></tr>
-                <tr><th scope="row">기록만 하는 방</th><td>{% for room in log_rooms %}<div>{{ room.name }} ({% if room.is_group %}단톡방{% else %}1:1{% endif %})</div>{% empty %}없음{% endfor %}<span class="sub">답은 전혀 보내지 않고 올라온 글을 모두 저장만 합니다.</span></td></tr>
+                <tr><th scope="row">기록만 하는 방</th><td>{% for room in log_rooms %}<div>{{ room.name }} ({% if room.is_group %}단톡방{% else %}1:1{% endif %})</div>{% empty %}없음{% endfor %}<span class="sub">답은 전혀 보내지 않고 올라온 글을 모두 저장합니다.{% if setting.digest_on and setting.digest_logged %} 아침 정리를 만들 때만 글을 구글 제미나이로 보냅니다.{% endif %}</span></td></tr>
                 <tr><th scope="row">부르는 말</th><td>1:1 방은 없음, 단톡방은 '안부장'<span class="sub">단톡방에서는 글에 이 말이 없으면 저장만 하고, 나중에 안부장이 답할 때 최근 글로 참고합니다. 이 말이 든 글은 안부장에게 한 말인지 제미나이가 먼저 보고, 아니거나 애매하면 답하지 않습니다.</span></td></tr>
                 <tr><th scope="row">부르는 이름</th><td>{% if owner_room %}{{ owner_room.name }} 방은 '대표님'{% else %}대표님 방이 정해져 있지 않음{% endif %}<span class="sub">다른 방에서는 이름에 '님'을 붙입니다. 거기서는 대표님의 일정이나 다른 대화를 아는 것처럼 말하지 않게 합니다.</span></td></tr>
                 <tr><th scope="row">하루 상한</th><td>{{ quota.limit }}건<span class="sub">한국 시각 밤 12시 기준. 1:1 방의 "응", "고마워" 같은 짧은 글도 답하면 한 건입니다. 기출을 풀며 "3번", "다음"처럼 짧게 하신 말은 제미나이를 쓰지 않아 세지 않습니다. '하루 상한과 사용량'에서 바꿀 수 있습니다.</span></td></tr>

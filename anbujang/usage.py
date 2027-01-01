@@ -3,7 +3,7 @@
 from django.db.models import Count, Q, Sum
 from django.utils import timezone
 
-from .models import Message
+from .models import Digest, Message
 
 Status = Message.Status
 
@@ -29,8 +29,20 @@ def used_today():
     )
 
 
+def count_today(skip=None):
+    """오늘 쓴 건수. 아침 정리를 만들려고 부른 것도 든다. skip: 빼고 셀 글의 앱 고유값."""
+    return used_today().exclude(client_id=skip or "").count() + _digests(today_start())["digests"]
+
+
+def _digests(since):
+    return Digest.objects.filter(started_at__gte=since).aggregate(
+        digests=Sum("calls", default=0), into=Sum("input_tokens", default=0), out=Sum("output_tokens", default=0)
+    )
+
+
 def summary(since):
-    return Message.objects.filter(started_at__gte=since).aggregate(
+    digests = _digests(since)
+    found = Message.objects.filter(started_at__gte=since).aggregate(
         done=Count("pk", filter=Q(status=Status.DONE)),
         failed=Count("pk", filter=Q(status=Status.FAILED)),
         skipped=Count("pk", filter=Q(status=Status.SKIPPED)),
@@ -38,3 +50,6 @@ def summary(since):
         input_tokens=Sum("input_tokens", default=0),
         output_tokens=Sum("output_tokens", default=0),
     )
+    found["input_tokens"] += digests["into"]
+    found["output_tokens"] += digests["out"]
+    return {**found, "digests": digests["digests"]}

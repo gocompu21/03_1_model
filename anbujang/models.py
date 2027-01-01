@@ -28,6 +28,14 @@ class Setting(models.Model):
         "Room", null=True, blank=True, on_delete=models.SET_NULL,
         related_name="+", verbose_name="대표님 방",
     )
+    # 아침 정리(digest.py). 시각은 자정부터의 분이고 정오 전까지만 보낸다
+    digest_on = models.BooleanField("아침 정리 보내기", default=True)
+    digest_minute = models.PositiveSmallIntegerField(
+        "아침 정리 시각", default=8 * 60,
+        choices=[(m, f"오전 {m // 60}시{' 30분' if m % 60 else ''}") for m in range(5 * 60, 11 * 60 + 1, 30)],
+    )
+    # 끄면 기록만인 방의 글은 구글로 보내지 않는다
+    digest_logged = models.BooleanField("기록만인 방도 정리", default=True)
 
     class Meta:
         verbose_name = "설정"
@@ -311,6 +319,44 @@ class Outbound(models.Model):
         verbose_name = "대표님 지시로 보낸 글"
         verbose_name_plural = "대표님 지시로 보낸 글"
         ordering = ["-id"]
+
+
+class Digest(models.Model):
+    """하루치 아침 정리. 여러 방의 이야기가 모여 있어 답을 만들 때 읽지 않는다."""
+
+    class Status(models.TextChoices):
+        MAKING = "making", "만드는 중"
+        FAILED = "failed", "만들지 못함"
+        EMPTY = "empty", "정리할 글 없음"
+        READY = "ready", "보내지 않음"
+        HANDED = "handed", "앱에 넘김, 결과 기다림"
+        SENT = "sent", "카톡에 넘김"
+        UNKNOWN = "unknown", "나갔는지 모름"
+
+    day = models.DateField("정리한 날", unique=True)
+    status = models.CharField("상태", max_length=10, choices=Status.choices, default=Status.FAILED)
+    reason = models.CharField("까닭", max_length=50, blank=True)
+    kakao = models.TextField("카톡에 보낸 글", blank=True)
+    full = models.TextField("전체 글", blank=True)
+    total = models.PositiveIntegerField("글 수", default=0)
+    room_count = models.PositiveIntegerField("방 수", default=0)
+    left_out = models.PositiveIntegerField("빼고 정리한 글 수", default=0)
+    started_at = models.DateTimeField("만들기 시작", null=True, blank=True)
+    calls = models.PositiveSmallIntegerField("제미나이를 부른 횟수", default=0)
+    model_name = models.CharField("모델", max_length=100, blank=True)
+    input_tokens = models.PositiveIntegerField("입력 토큰", default=0)
+    output_tokens = models.PositiveIntegerField("출력 토큰", default=0)
+    room = models.ForeignKey(Room, null=True, blank=True, on_delete=models.SET_NULL, related_name="+", verbose_name="보낸 방")
+    key = models.CharField("앱에 주는 고유값", max_length=32, unique=True, default=link_token)
+    past_keys = models.JSONField("앞서 못 보낸 고유값", default=list, blank=True)
+    sends = models.PositiveSmallIntegerField("앱에 넘긴 횟수", default=0)
+    handed_at = models.DateTimeField("앱에 넘긴 시각", null=True, blank=True)
+    reported_at = models.DateTimeField("결과를 들은 시각", null=True, blank=True)
+
+    class Meta:
+        verbose_name = "아침 정리"
+        verbose_name_plural = "아침 정리"
+        ordering = ["-day"]
 
 
 class QuizState(models.Model):

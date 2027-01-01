@@ -23,8 +23,8 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
-from . import gemini, library, memory, photos, pretty, rooms as known_rooms, usage, views
-from .models import LINK_DAYS, Memory, Message, Outbound, Photo, Room, Setting, Summary
+from . import digest, gemini, library, memory, photos, pretty, rooms as known_rooms, usage, views
+from .models import LINK_DAYS, Digest, Memory, Message, Outbound, Photo, Room, Setting, Summary
 
 PAGE_SIZE = 20
 PHOTO_PAGE_SIZE = 24
@@ -47,6 +47,7 @@ SETTING_PARTS = {
     "memory": "기억하는 것",
     "sent": "대표님 지시로 보낸 글",
     "moved": "옛 방에 잇기",
+    "digest": "아침 정리",
 }
 HELP_PARTS = {
     "call": "부르는 법",
@@ -61,6 +62,12 @@ class LimitForm(forms.ModelForm):
     class Meta:
         model = Setting
         fields = ["daily_limit"]
+
+
+class DigestForm(forms.ModelForm):
+    class Meta:
+        model = Setting
+        fields = ["digest_on", "digest_minute", "digest_logged"]
 
 
 class NotifyForm(forms.ModelForm):
@@ -102,7 +109,7 @@ class RoomForm(forms.Form):
 
 def _quota(setting):
     """오늘 쓴 건수. 폰의 글을 받을 때 상한을 보는 것과 같은 수를 쓴다."""
-    limit, used = setting.daily_limit, usage.used_today().count()
+    limit, used = setting.daily_limit, usage.count_today()
     if used >= limit:
         note = f"하루 상한 {limit}건을 다 써서 오늘은 더 답하지 않습니다."
     elif used * 100 >= limit * NEARLY_FULL:
@@ -332,6 +339,15 @@ def settings_page(request, part=None):
     if part == "moved":
         moved = known_rooms.moved()
         frame.update(moved=moved, old_rooms=known_rooms.old_rooms(), same_rooms=_same_rooms(moved, setting))
+    if part == "digest":
+        rows = Digest.objects.all()
+        day = request.GET.get("day", "")
+        page = Paginator(rows, PAGE_SIZE).get_page(request.GET.get("page"))
+        frame.update(
+            digests=page, minutes=Setting._meta.get_field("digest_minute").choices, digest_to=digest.owner_now(setting),
+            shown=next((d for d in rows if day == f"{d.day:%Y-%m-%d}"), None) or next(iter(page), None),
+            days=digest.days(), max_kakao=digest.MAX_KAKAO,
+        )
     if part == "usage":
         frame.update(
             limit_reply=views.LIMIT_REPLY,
@@ -452,6 +468,37 @@ def save_limit(request):
     else:
         messages.error(request, "바꾸지 않았습니다. 하루 상한은 1에서 1000 사이의 숫자로 적어 주세요.")
     return _back(request, "settings", "usage")
+
+
+@login_required
+@staff_member_required
+@require_POST
+def save_digest(request):
+    form = DigestForm(request.POST, instance=Setting.load())
+    if form.is_valid():
+        # 다른 설정을 함께 덮지 않게 이 칸들만 저장한다
+        form.instance.save(update_fields=list(form.fields))
+        when = form.instance.get_digest_minute_display()
+        messages.success(request, f"아침 정리를 {when}에 보냅니다." if form.instance.digest_on else "아침 정리를 보내지 않습니다.")
+    else:
+        messages.error(request, "바꾸지 않았습니다. 시각을 목록에서 골라 주세요.")
+    return redirect("anbujang_panel:settings", "digest")
+
+
+@login_required
+@staff_member_required
+@require_POST
+def make_digest(request):
+    """폰이 꺼져 있어 만들지 못한 날의 정리를 만든다."""
+    day = next((d for d in digest.days() if f"{d:%Y-%m-%d}" == request.POST.get("day")), None)
+    if day is None:
+        messages.error(request, "만들지 않았습니다. 목록에 있는 날을 골라 주세요.")
+        return redirect("anbujang_panel:settings", "digest")
+    if digest.make(day, again=True) == digest.WAIT:
+        messages.success(request, f"{day.month}월 {day.day}일의 정리를 만들고 있습니다. 30초쯤 뒤에 화면을 새로 고쳐 주세요.")
+    else:
+        messages.error(request, "만들지 않았습니다. 오늘 남은 건수가 있는지 보시고 다시 눌러 주세요.")
+    return redirect(f"{reverse('anbujang_panel:settings', args=['digest'])}?day={day:%Y-%m-%d}")
 
 
 @login_required

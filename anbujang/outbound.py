@@ -75,7 +75,11 @@ def waiting(room):
 
 
 def reads_as_yes(draft, text):
-    return draft.status == Status.DRAFT and YES.fullmatch(re.sub(r"(?<=\S) +(?=\S)", "", text.strip())) is not None
+    return draft.status == Status.DRAFT and reads_as_yes_word(text)
+
+
+def reads_as_yes_word(text):
+    return YES.fullmatch(re.sub(r"(?<=\S) +(?=\S)", "", text.strip())) is not None
 
 
 def reads_as_no(text):

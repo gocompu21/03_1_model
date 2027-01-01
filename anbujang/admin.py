@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Message, Outbound, Room
+from .models import Digest, Message, Outbound, Room
 
 
 class ReadOnlyAdmin(admin.ModelAdmin):
@@ -45,3 +45,8 @@ class MessageAdmin(ReadOnlyAdmin):
 class OutboundAdmin(ReadOnlyAdmin):
     list_display = ("created_at", "target_name", "text", "status", "reason", "confirmed_at", "reported_at")
     list_filter = ("status",)
+
+
+@admin.register(Digest)
+class DigestAdmin(ReadOnlyAdmin):
+    list_display = ("day", "status", "reason", "room_count", "total", "left_out", "handed_at", "reported_at")

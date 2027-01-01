@@ -4,6 +4,7 @@ POST /api/anbujang/messages/  카톡 글을 받아 답을 돌려준다
 POST /api/anbujang/log/       답할 것이 아닌 글을 묶어 받아 저장만 한다
 POST /api/anbujang/photos/    그 글의 사진을 받아 저장만 한다
 POST /api/anbujang/sent/      다른 방에 보낸 결과를 받고 대표님께 드릴 말을 돌려준다
+POST /api/anbujang/digest/    아침 정리를 물으러 온다. 보낼 것이 있으면 준다
 GET  /api/anbujang/rooms/     방 목록을 준다
 POST /api/anbujang/rooms/seen/  알림이 온 방을 알려 온다(꺼진 채로 등록)
 
@@ -27,7 +28,7 @@ from django.utils.crypto import constant_time_compare
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 
-from . import gemini, library, memory, outbound, photos, pictures, quiz, rooms as known_rooms, router, usage
+from . import digest as digests, gemini, library, memory, outbound, photos, pictures, quiz, rooms as known_rooms, router, usage
 from .models import Memory, Message, Outbound, Photo, PhotoLink, QuizState, Room, Setting
 
 try:
@@ -186,13 +187,19 @@ def _remember(seen):
         ]
 
 
+def _millis(moment):
+    return int(moment.timestamp() * 1000)
+
+
 def _room_key(room):
     return {"name": room.name, "is_group": room.is_group, **({"room_id": room.phone_id} if room.phone_id else {})}
 
 
 def _room_list():
-    notify = Setting.load().notify_now
+    setting = Setting.load()
+    notify, digest_at = setting.notify_now, digests.next_at(setting)
     return {
+        "digest_at": digest_at and _millis(digest_at),
         "notify_room": _room_key(notify) if notify else None,
         "rooms": [
             {**_room_key(r), "enabled": r.reply_allowed, "log_only": r.log_only}
@@ -306,8 +313,24 @@ def sent(request):
         raise ApiError(400, "invalid_reason")
     row = Outbound.objects.select_related("confirmed_by").filter(key=key).exclude(confirmed_by=None).first()
     if row is None:
+        if digests.report(key, ok, reason):
+            return {"reply": ""}
         raise ApiError(404, "unknown_send")
     return {"reply": outbound.report(row, ok, reason)}
+
+
+@api("POST")
+def digest(request):
+    """아침 정리. 정한 시각이 지나 처음 물으면 만들기 시작하고, 다 된 뒤 다시 물으면 대표님 방에 보낼 것을 준다."""
+    ready = _json_body(request, MAX_SEEN_BODY_BYTES).get("ready")
+    if type(ready) is not bool:
+        raise ApiError(400, "invalid_ready")
+    send, retry_after, next_at = digests.ask(ready)
+    return {
+        "next_at": next_at and _millis(next_at),
+        **({"send": send} if send else {}),
+        **({"retry_after": retry_after} if retry_after else {}),
+    }
 
 
 def _check_key(request):
@@ -467,9 +490,7 @@ def _receive(room, data):
         free = data["image"] is None and (
             _draft_shortcut(room, setting, data["text"]) or _quiz_shortcut(room, setting, data["text"])
         )
-        if not free and usage.used_today().exclude(
-            client_id=data["client_id"]
-        ).count() >= setting.daily_limit:
+        if not free and usage.count_today(skip=data["client_id"]) >= setting.daily_limit:
             return _save_limited(room, data, message, now), False
         running = Message.objects.filter(
             status=Message.Status.PENDING, started_at__gt=now - STALE_AFTER
@@ -617,6 +638,9 @@ def _compose(message, jpeg, started, setting, draft=None):
     if plain:
         message.model_name = ""
         return _act_on_draft(message, *plain)
+    if is_owner and not jpeg and digests.is_ack(message):
+        message.reply, message.model_name = digests.ACK, ""
+        return Extra()
     short = None if jpeg else _quiz_shortcut(room, setting, text)
     if short:
         state, name, args = short
