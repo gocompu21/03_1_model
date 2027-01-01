@@ -254,7 +254,8 @@ def _note_photos(value):
         '<span class="note-item" style="%sfont-size:0.82rem;line-height:1.4;">'
         '<img loading="lazy" src="%squestions/choice_notes/%s" alt="" '
         'onclick="(window.openLightbox||window.openModal||window.open)(this.src)" '
-        'style="display:block;height:110px;width:auto;border-radius:6px;cursor:zoom-in;">'
+        'style="display:block;height:110px;width:auto;max-width:100%%;object-fit:contain;'
+        'object-position:left bottom;border-radius:6px;cursor:zoom-in;">'
         '<span class="note-cap" style="%s">%s%s</span></span>'
         % (
             box,
