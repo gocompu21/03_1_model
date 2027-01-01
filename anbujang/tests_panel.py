@@ -279,6 +279,15 @@ class PanelPageTests(TestCase):
             self.assertContains(r, f"photos/{more[1].pk}/small/")
             self.assertNotContains(r, f"photos/{other.pk}/")
 
+    def test_photo_and_its_words_are_apart(self):
+        """카톡처럼 사진은 따로, 함께 쓴 글은 그 아래 꼬리 없는 말풍선에. 사진만 온 글은 사진만."""
+        for i, text in enumerate(("안부장 이게 뭐야?", "사진을 보냈습니다.", "사진 3장을 보냈습니다")):
+            photo = Photo.objects.create(room=self.room, client_id=f"s{i}", file=f"s{i}.jpg")
+            self.add(text, "logged", photo=photo)
+        rows = self.client.get(PANEL + f"room/{self.room.pk}/").context["rows"]
+        self.assertEqual([row["part"] for row in rows], ["p", "", "p", "p"])
+        self.assertEqual([row["first"] for row in rows], [True, False, False, False])
+
     def test_photo_list_is_in_settings(self):
         r = self.client.get(f"{PANEL}photos/")
         self.assertContains(r, "아직 받은 사진이 없습니다")

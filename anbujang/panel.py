@@ -163,22 +163,29 @@ def _chat(talks, owner_room, single=False):
     shots = _photos_of(talks)
     rows = []
 
-    def add(m, side, who, at, is_reply=False, note=""):
+    def add(m, side, who, at, part="", note=""):
+        # part: 받은 글 "", 함께 온 사진 "p", 안부장 답 "a"
+        is_reply = part == "a"
         rows.append({
-            "m": m, "side": side, "who": who, "at": timezone.localtime(at), "is_reply": is_reply, "note": note,
+            "m": m, "side": side, "who": who, "at": timezone.localtime(at), "part": part, "is_reply": is_reply, "note": note,
             "html": pretty.dress(m.reply if is_reply else m.text, answer=is_reply),
-            "kind": pretty.kind(m.text) if m.room.is_group and not is_reply else "",
-            "photos": [] if is_reply else shots[m.pk],
-            "only_photo": not is_reply and bool(shots[m.pk]) and bool(ONLY_PHOTO.fullmatch(m.text.strip())),
+            "kind": pretty.kind(m.text) if m.room.is_group and not part else "",
+            "photos": shots[m.pk] if part == "p" else [],
         })
 
     for m in sorted(talks, key=lambda m: (m.talk_at, m.pk)):
         mine = not m.room.is_group or m.sender.strip() == owner
         quiet = m.is_silent or (single and m.status not in ANSWERED)
-        add(m, "right" if mine else "left", m.sender, m.talk_at, note=m.status_text if quiet else "")
+        side, note = "right" if mine else "left", m.status_text if quiet else ""
+        # 카톡처럼 사진은 말풍선 없이 따로, 함께 쓴 글은 그 아래 말풍선에
+        alone = bool(shots[m.pk]) and bool(ONLY_PHOTO.fullmatch(m.text.strip()))
+        if shots[m.pk]:
+            add(m, side, m.sender, m.talk_at, part="p", note=note if alone else "")
+        if not alone:
+            add(m, side, m.sender, m.talk_at, note=note)
         if m.reply or m.status in (Message.Status.PENDING, Message.Status.FAILED):
             note = m.status_text if m.status == Message.Status.LIMITED else ""
-            add(m, "left", "안부장", max(m.replied_at or m.talk_at, m.talk_at), is_reply=True, note=note)
+            add(m, "left", "안부장", max(m.replied_at or m.talk_at, m.talk_at), part="a", note=note)
     rows.sort(key=lambda row: row["at"])
     before = None
     for row in rows:
