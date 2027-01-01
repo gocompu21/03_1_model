@@ -34,8 +34,8 @@ ROOM_TALKS = 30  # 방의 대화창 한 쪽에 보일 글
 REPLY, LOG, OFF = "answer", "log", "off"
 MODES = {REPLY: "답하기", LOG: "기록만", OFF: "꺼짐"}
 
-# 답한 글(답하려던 글도). 그 밖의 상태는 답하지 않고 적어만 둔 글이라, 처음에는 감추고
-# '모든 글'에서 한 줄로 가볍게 보인다
+# 답한 글(답하려던 글도). 그 밖의 상태는 답하지 않고 적어만 둔 글이라, 대화 기록에서는 처음에
+# 감추고 '모든 글'에서 한 줄로 가볍게 보인다. 방을 열면 처음부터 모두 보인다
 ANSWERED = [Message.Status.DONE, Message.Status.PENDING, Message.Status.FAILED, Message.Status.LIMITED]
 
 SETTING_PARTS = {
@@ -231,8 +231,7 @@ def index(request, pk=None):
     else:
         room = min(rooms, key=lambda r: (r.pk != setting.owner_room_id, not r.reply_allowed), default=None)
     mode = room.mode if room else OFF
-    # 기록만 하는 방은 답한 글이 없으니 모든 글로 연다
-    show_all = request.GET.get("show", "all" if mode == LOG else "") == "all"
+    show_all = request.GET.get("show") != "answered"
     talks = _messages().filter(room=room)
     if not show_all:
         talks = talks.filter(status__in=ANSWERED)

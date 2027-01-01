@@ -90,7 +90,7 @@ class PanelPageTests(TestCase):
             self.assertEqual(len(self.found(odd)), 3)
 
     def test_quiet_messages_are_light(self):
-        """답하지 않고 적어만 둔 글은 처음에는 감추고 '모든 글'에서 한 줄로 보인다."""
+        """답하지 않고 적어만 둔 글은 대화 기록에서는 처음에 감추고, 방에서는 처음부터 보인다."""
         self.add("답한 글")
         quiet = self.add("오늘 산에 가요", "noted")
         self.assertEqual(self.found(""), ["답한 글"])
@@ -98,8 +98,8 @@ class PanelPageTests(TestCase):
         self.assertContains(self.client.get(f"{PANEL}log/?status=all"), "item light")
         self.assertContains(self.client.get(f"{PANEL}log/{quiet.pk}/"), "<b>noted</b>")
         url = f"{PANEL}room/{self.room.pk}/"
-        self.assertNotContains(self.client.get(url), "오늘 산에 가요")
-        self.assertContains(self.client.get(url + "?show=all"), "오늘 산에 가요")
+        self.assertContains(self.client.get(url), "오늘 산에 가요")
+        self.assertNotContains(self.client.get(url + "?show=answered"), "오늘 산에 가요")
 
     def test_pages_keep_search_and_stay_small(self):
         for i in range(70):
@@ -108,7 +108,7 @@ class PanelPageTests(TestCase):
         self.assertEqual(len(r.context["page"]), 20)
         self.assertContains(r, "status=all&amp;page=3")
         url = f"{PANEL}room/{self.room.pk}/"
-        for query, size in (("", 30), ("?page=2", 5), ("?show=all", 30), ("?show=all&page=3", 10)):
+        for query, size in (("", 30), ("?page=3", 10), ("?show=answered", 30), ("?show=answered&page=2", 5)):
             with CaptureQueriesContext(connection) as queries:
                 self.assertEqual(len(self.client.get(url + query).context["talks"]), size)
             self.assertLess(len(queries), 25)
