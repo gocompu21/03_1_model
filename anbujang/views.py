@@ -28,7 +28,7 @@ from django.utils.crypto import constant_time_compare
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 
-from . import digest as digests, gemini, library, memory, outbound, photos, pictures, quiz, reading, rooms as known_rooms, router, title, usage, videos
+from . import digest as digests, emoji, gemini, library, memory, outbound, photos, pictures, quiz, reading, rooms as known_rooms, router, title, usage, videos
 from .models import Memory, Message, Outbound, Photo, PhotoLink, QuizState, Room, Setting
 
 try:
@@ -718,7 +718,7 @@ def _compose(message, jpeg, started, setting, draft=None):
     if "ask_back" in calls:
         _routed_only(message, decision)
         question = calls["ask_back"].get("question")
-        message.reply = gemini.clean_reply(question if isinstance(question, str) else "")[:150] or ASK_BACK
+        message.reply = emoji.strip(gemini.clean_reply(question if isinstance(question, str) else ""))[:150] or ASK_BACK
         return Extra()
     if "remember" in calls and not is_owner and title.ASKS_TITLE.search(text):
         calls.pop("remember")  # 스스로 대표님이라며 그렇게 불러 달라는 말은 기억해 두지 않는다
@@ -779,11 +779,11 @@ def _compose(message, jpeg, started, setting, draft=None):
         )
     finally:
         message.timings["answer"] = _ms(asked_at)
-    message.reply = called.call(answer.text, polite=True)
-    start = rf"(?:{'|'.join(title.ALL)}),"
+    message.reply = emoji.tidy(called.call(answer.text, polite=True), asked=f"{previous}\n{text}")
+    start = rf"(?P<sign>{emoji.LEAD.pattern})?(?:{'|'.join(title.ALL)}),"
     if is_owner and any(re.match(start, m.reply) for m in earlier[-3:]):
         # 말해 두어도 앞의 답을 따라 되풀이할 때가 있다
-        message.reply = re.sub(rf"^{start}\s*(?=\S)", "", message.reply)
+        message.reply = re.sub(rf"^{start}\s*(?=\S)", lambda m: m["sign"] or "", message.reply)
     message.source_note = _source_note(material.sources, answer.used, "look_up" in calls)
     message.input_tokens = answer.input_tokens
     message.output_tokens = answer.output_tokens

@@ -287,7 +287,7 @@ class Message(models.Model):
         근거도 제미나이가 흉내 내어 지어 쓰면 안 된다.
         """
         link = getattr(self, "photo_link", None)
-        parts = [self.reply, self.source_note, link and f"{link.title}\n{link.url}"]
+        parts = [self.reply, self.source_note, link and f"📷 {link.title}\n{link.url}"]
         return "\n\n".join(part for part in parts if part)
 
 

@@ -117,7 +117,7 @@ class RecommendTests(TestCase):
         for room, sender in ((self.owner, None), (self.friend, None), (self.group, "박가짜"), (self.group, "홍길동")):
             Message.objects.all().delete()
             reply = self.say("안부장 소나무 전정 영상 추천해 줘", room, sender)
-            self.assertIn("1. 소나무 전정 1\n가짜채널\n까닭1입니다.\nhttps://www.youtube.com/watch?v=vid00000001", reply)
+            self.assertIn("1. 🎬 소나무 전정 1\n📺 가짜채널\n까닭1입니다.\nhttps://www.youtube.com/watch?v=vid00000001", reply)
             self.assertEqual(reply.count("https://www.youtube.com/watch?v="), 3)
             self.assertIn(videos.NOTE, reply)
         m = Message.objects.get()
@@ -142,7 +142,7 @@ class RecommendTests(TestCase):
         for n, part in enumerate(parts, 1):
             self.assertEqual(part.count("http"), 1)
             self.assertRegex(part.splitlines()[-1], r"^https://www\.youtube\.com/watch\?v=\S{11}$")
-            self.assertIn(f"{n}. 소나무 전정", part)
+            self.assertIn(f"{n}. 🎬 소나무 전정", part)
         self.assertTrue(parts[0].startswith("유튜브에서 '소나무 전정'"))
         self.assertEqual([videos.NOTE in p for p in parts], [False, False, True])
         again = self.post("a")  # 앱이 응답을 놓쳐 다시 물었다

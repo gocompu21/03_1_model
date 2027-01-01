@@ -12,7 +12,7 @@ from datetime import timedelta
 from django.db.models import Q
 from django.utils import timezone
 
-from . import memory
+from . import emoji, memory
 from .models import Outbound, Room
 
 WAIT = timedelta(minutes=10)  # 확인을 기다리는 시간
@@ -127,7 +127,7 @@ def order(message, args, has_photo=False, draft=None, turns=()):
         return LATER
     if len(names) > 1:
         return ONE_ROOM
-    text, note = _text(message, args, turns)
+    text, note = _text(message, args, turns, draft)
     if not text and draft:
         text = draft.text
     if len(text) > MAX_TEXT:
@@ -325,14 +325,16 @@ def _plain(text):
     return re.sub("에이[전젼]트", "agent", plain)
 
 
-def _text(message, args, turns):
+def _text(message, args, turns, draft=None):
     """(보낼 글, 덧붙일 말). 그대로 전하라고 하신 말은 원래 글에서 그대로 떼어 온다."""
     exact = clean(args.get("exact"))
+    # 대표님이 쓰지 않으신 이모지는 보내지 않는다
+    own = "\n".join([message.text, *(turn.text for turn in turns), draft.text if draft else ""])
     if not exact:
-        return clean(args.get("draft")), ""
+        return emoji.only_from(clean(args.get("draft")), own), ""
     words = re.escape(re.sub(r"\s+", " ", exact)).replace(r"\ ", r"\s+")
     for source in (message.text, *(t for turn in reversed(turns) for t in (turn.text, turn.reply))):
         same = re.search(words, source)
         if same:
             return clean(same[0]), ""
-    return exact, NOT_EXACT
+    return emoji.only_from(exact, own), NOT_EXACT

@@ -278,7 +278,7 @@ class DigestTests(TestCase):
         self.talk(self.owner, "한솔에게 물어봐 줘", 10, status="done", reply="네")
         self.made = {"todo": [{"refs": [2], "text": "한솔에게 물어보라고 시키심"}], "rooms": [{"refs": [2], "text": "새면 안 됨"}]}
         text = self.get()["send"]["text"]
-        self.assertIn("■ 시키신 일 가운데 남은 것\n- 한솔에게 물어보라고 시키심", text)
+        self.assertIn("📌 시키신 일 가운데 남은 것\n- 한솔에게 물어보라고 시키심", text)
         self.assertNotIn("새면 안 됨", text)
         self.assertNotIn(f"[{OWNER}]", text)
         self.assertIn("방 1곳에 글 1건", text)

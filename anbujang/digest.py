@@ -15,7 +15,7 @@ from django.db import connection, transaction
 from django.db.models import Case, F, Q, When
 from django.utils import timezone
 
-from . import gemini, memory, outbound, title, usage
+from . import emoji, gemini, memory, outbound, title, usage
 from .models import Digest, Message, Outbound, Room, Setting, link_token
 
 logger = logging.getLogger(__name__)
@@ -249,7 +249,7 @@ def gather(day, setting):
             who = called.to if is_owner else _flat(sender, 30) if room.is_group else "상대"
             line = f"{gemini._clock(timezone.localtime(m.talk_at))} {who}: {text}" + (" (사진을 함께 보냄)" if m.photo_id else "")
             if m.reply and m.status == Message.Status.DONE:
-                line += f" (안부장이 답함: {_flat(called.own(memory.hide(m.reply)), REPLY_EACH)})"
+                line += f" (안부장이 답함: {_flat(called.own(emoji.strip(memory.hide(m.reply))), REPLY_EACH)})"
             elif m.status == Message.Status.FAILED:
                 line += " (안부장이 답하지 못함)"
             lines.append((line, _name(sender)))
@@ -336,17 +336,17 @@ def compose(day, rooms, made, called=title.NOBODY):
     def room_title(n):
         return f"[{_name(rooms[n]['room'].name)}]"
 
-    blocks = [[f"아침 정리, {day.month}월 {day.day}일 {gemini.WEEKDAYS[day.weekday()]}요일 하루"
+    blocks = [[f"📅 아침 정리, {day.month}월 {day.day}일 {gemini.WEEKDAYS[day.weekday()]}요일 하루"
                + (f"\n방 {len(others)}곳에 글 {counts['total']}건이 왔습니다." if others else "")]]
     if todo:
-        blocks.append(["■ 답하시거나 하실 일", *(f"- {room_title(n)} {line}" for n, line in dict.fromkeys(todo[:MAX_TODO]))])
+        blocks.append(["✅ 답하시거나 하실 일", *(f"- {room_title(n)} {line}" for n, line in dict.fromkeys(todo[:MAX_TODO]))])
     elif others:
-        blocks.append(["■ 답하시거나 하실 일로 보이는 글은 없었습니다."])
+        blocks.append(["✅ 답하시거나 하실 일로 보이는 글은 없었습니다."])
     if left:
-        blocks.append(["■ 시키신 일 가운데 남은 것", *(f"- {line}" for _, line in dict.fromkeys(left[:MAX_TODO]))])
+        blocks.append(["📌 시키신 일 가운데 남은 것", *(f"- {line}" for _, line in dict.fromkeys(left[:MAX_TODO]))])
     first = list(dict.fromkeys(n for n, _ in todo))
     for n, r in sorted(others, key=lambda o: (first.index(o[0]) if o[0] in first else len(first), not lines_of[o[0]])):
-        blocks.append([f"{room_title(n)} 글 {r['total']}건", *(f"- {line}" for line in lines_of[n])])
+        blocks.append([f"💬 {room_title(n)} 글 {r['total']}건", *(f"- {line}" for line in lines_of[n])])
     notes = []
     cut, secret = sum(r["cut"] for r in rooms), sum(r["secret"] for r in rooms)
     if cut:
