@@ -183,9 +183,10 @@
         .pic .photos { width: 100%; margin: 0; }
         .pic .shot img { width: 100%; border-radius: 15px; }
         .pic .photos:not(.many) img { height: auto; max-height: 425px; object-fit: cover; }
-        /* 유튜브 주소의 미리보기 카드. 그림이 늦거나 없어도 자리는 그대로다 */
-        .right .bubble.card, .bubble.card { display: block; overflow: hidden; background: #fff; color: #191919; text-decoration: none; }
-        .thumb { display: block; position: relative; aspect-ratio: 16 / 9; background: #dfe3e6; }
+        /* 유튜브 주소의 미리보기 카드. 폰 카톡에서 잰 치수. 그림이 늦거나 없어도 자리는 그대로다 */
+        .right .bubble.card, .bubble.card { display: block; overflow: hidden; background: #fff; color: #191919; text-decoration: none; max-width: calc(100% - 56px); }
+        .left.first .card { margin-top: 4px; }
+        .thumb { display: block; position: relative; aspect-ratio: 2; background: #dfe3e6; }
         .thumb::before {
             content: ''; position: absolute; left: 50%; top: 50%; transform: translate(-40%, -50%);
             border: solid transparent; border-width: 13px 0 13px 22px; border-left-color: #fff;
@@ -193,10 +194,10 @@
         .thumb img { position: relative; display: block; width: 100%; height: 100%; object-fit: cover; }
         .card strong {
             display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
-            margin: 9px 11px 0; font-weight: 400;
+            margin: 11px 10px 0; font-weight: 700;
         }
         .card strong[data-video] { height: 2lh; }  /* 제목이 오기 전. 대개 두 줄이다 */
-        .card .host { display: block; margin: 3px 11px 10px; font-size: 12px; line-height: 16px; color: #75797d; }
+        .card .host { display: block; margin: 7px 10px 9px; font-size: .867em; line-height: 18px; color: #0a73dc; text-decoration: underline; }
         .bubble.wait { border: 1px dashed var(--main); }
         .bubble.wait strong { color: var(--bad); }
         .source { display: block; margin-top: 6px; padding-top: 5px; border-top: 1px solid var(--line); font-size: 13px; color: var(--sub); }

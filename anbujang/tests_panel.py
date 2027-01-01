@@ -384,7 +384,7 @@ class PanelPageTests(TestCase):
             r = self.client.get(PANEL + f"room/{self.group.pk}/")
             html = r.content.decode().split('class="chat"')[1].split("<dialog")[0]
             with self.subTest(text):
-                self.assertEqual([row["part"] for row in r.context["rows"]], ["", "v"] if text in good else [""])
+                self.assertEqual([row["part"] for row in r.context["rows"]], [""] if text in bad else ["v"] if text in good[:2] + good[3:4] else ["", "v"])
                 self.assertEqual(html.count("https://i.ytimg.com/vi/vid00000001/mqdefault.jpg"), int(text in good))
                 self.assertNotIn("vid00000002/mqdefault", html)
                 self.assertNotIn("<script>alert", html)
@@ -393,6 +393,9 @@ class PanelPageTests(TestCase):
                     self.assertRegex(tag, r'^<a class="bubble pic card" href="https://[^"<>\']+" target="_blank" rel="noopener noreferrer">$')
                 self.assertNotContains(self.client.get(PANEL + f"log/{m.pk}/"), "ytimg")
             m.delete()
+        self.add("https://youtu.be/vid00000001", "limited", room=self.group)
+        [row] = self.client.get(PANEL + f"room/{self.group.pk}/").context["rows"]
+        self.assertEqual((row["first"], row["clock"], row["kind"], row["note"]), (True, True, "", Message.objects.latest("pk").status_text))
         self.add("영상 추천해 줘", reply="1. 전정\nhttps://youtu.be/vid00000001")
         rows = self.client.get(PANEL + f"room/{self.room.pk}/").context["rows"]
         self.assertEqual([(row["part"], row["first"], row["clock"]) for row in rows], [("", True, True), ("a", True, False), ("av", False, True)])

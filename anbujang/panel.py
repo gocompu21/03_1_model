@@ -188,8 +188,11 @@ def _chat(talks, owner_room, single=False):
             "under_photo": not part and bool(shots[m.pk]),
         })
         card = None if single or part == "p" else _card(text)
-        if card:  # 카톡처럼 글 아래에 따로. 글 하나에 카드 하나
-            rows.append({**rows[-1], "part": part + "v", "card": card, "kind": "", "note": "", "under_photo": False})
+        if card:
+            # 카톡처럼 글 아래에 따로. 글 하나에 카드 하나이고, 주소만 온 글이면 글 없이 카드만
+            only = not is_reply and text.strip() == card["url"]
+            words = rows.pop() if only else rows[-1]
+            rows.append({**words, "part": part + "v", "card": card, "kind": "", "note": note if only else "", "under_photo": False})
 
     for m in sorted(talks, key=lambda m: (m.talk_at, m.pk)):
         mine = not m.room.is_group or owner.is_mine(m.sender)
