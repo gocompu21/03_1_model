@@ -232,7 +232,10 @@ def messages(request):
         return {"reply": "", "skip": True, "message_id": message.pk, **({"send": payload} if payload else {})}
     if message.is_silent:
         return {"reply": "", "skip": True, "message_id": message.pk}
-    return {"reply": message.reply_text, "message_id": message.pk}
+    # 영상이 여럿이면 나눠 보낼 글도 준다. 모르는 앱은 모두 합친 reply 를 보낸다
+    parts = videos.replies(message)
+    split = {"replies": parts} if parts and "\n\n".join(parts) == message.reply_text else {}
+    return {"reply": message.reply_text, **split, "message_id": message.pk}
 
 
 @api("POST")

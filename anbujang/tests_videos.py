@@ -121,10 +121,58 @@ class RecommendTests(TestCase):
             self.assertEqual(reply.count("https://www.youtube.com/watch?v="), 3)
             self.assertIn(videos.NOTE, reply)
         m = Message.objects.get()
-        self.assertEqual(m.timings["videos"], {"words": ["소나무 전정", "소나무 가지치기"], "ids": [vid(1), vid(3), vid(2)], "searches": 2})
+        self.assertEqual(m.timings["videos"], {"words": ["소나무 전정", "소나무 가지치기"], "ids": [vid(1), vid(3), vid(2)], "searches": 2, "sizes": [len(p) for p in videos.replies(m)]})
         self.assertEqual((m.input_tokens, m.output_tokens), (5 + 200 + 10, 2 + 40 + 5))
         self.assertEqual(usage.count_today(), 1)
         self.assertIn("영상", m.stages)
+
+    def post(self, client_id, room=None):
+        room = room or self.owner
+        self.decide.return_value = router.Decision({"find_videos": self.args}, 1, 5, 2)
+        return self.client.post("/api/anbujang/messages/", json.dumps({
+            "client_id": client_id, "room": room.name, "sender": room.name, "text": "소나무 전정 영상", "is_group": room.is_group,
+            "room_id": room.phone_id, "sent_at": int(timezone.now().timestamp() * 1000),
+        }), content_type="application/json", headers={"X-Anbujang-Key": "k"}).json()
+
+    def test_one_text_for_each_video(self):
+        data = self.post("a")
+        parts = data["replies"]
+        self.assertEqual(len(parts), 3)
+        self.assertEqual("\n\n".join(parts), data["reply"])
+        for n, part in enumerate(parts, 1):
+            self.assertEqual(part.count("http"), 1)
+            self.assertRegex(part.splitlines()[-1], r"^https://www\.youtube\.com/watch\?v=\S{11}$")
+            self.assertIn(f"{n}. 소나무 전정", part)
+        self.assertTrue(parts[0].startswith("유튜브에서 '소나무 전정'"))
+        self.assertEqual([videos.NOTE in p for p in parts], [False, False, True])
+        again = self.post("a")  # 앱이 응답을 놓쳐 다시 물었다
+        self.assertEqual(again, data)
+        self.assertEqual(self.decide.call_count, 1)
+
+    def test_one_video_or_none_is_not_split(self):
+        self.pick_videos.side_effect = lambda *a: ([{"number": 1, "why": ""}], gemini.Answer("", 1, 1))
+        data = self.post("a")
+        self.assertNotIn("replies", data)
+        self.assertIn(videos.NOTE, data["reply"])
+        self.assertTrue(data["reply"].endswith(vid(1)))
+        self.pick_videos.side_effect = lambda *a: ([], gemini.Answer("", 1, 1))
+        self.assertNotIn("replies", self.post("b"))
+
+    def test_split_is_safe(self):
+        self.post("a")
+        m = Message.objects.get()
+        whole = m.reply
+        m.reply = "앞에 붙은 말.\n\n" + whole  # 대표님 방에서는 다른 말이 앞에 붙기도 한다
+        self.assertTrue(videos.replies(m)[0].startswith("앞에 붙은 말.\n\n유튜브에서"))
+        self.assertEqual("\n\n".join(videos.replies(m)), m.reply)
+        m.reply = "(유튜브 영상 3개를 드렸음)"
+        self.assertEqual(videos.replies(m), [])
+        m.reply = whole
+        for sizes in (None, [], [10], "x", [1, -5], [1, True], [9] * 5, [5, 7, 9]):
+            m.timings["videos"]["sizes"] = sizes
+            self.assertEqual(videos.replies(m), [], sizes)
+        m.timings = {"videos": {"words": ["x"], "ids": [vid(1), vid(2)], "searches": 1}}  # 처음 쓰던 모양
+        self.assertEqual(videos.replies(m), [])
 
     def test_not_repeated(self):
         first = self.say()

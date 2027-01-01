@@ -21,6 +21,7 @@ from .models import Message, Room
 logger = logging.getLogger(__name__)
 
 COUNT = 3  # 한 번에 드리는 영상
+MAX_REPLIES = 4  # 앱이 나눠 보낼 수 있는 글
 ENOUGH = 6  # 이만큼 모이면 더 찾지 않는다
 MAX_LINKS = 12  # 검색 하나에서 살펴볼 주소
 SEARCH_UNTIL = 15  # 초. 글을 받은 때부터 이때까지만 찾는다
@@ -139,7 +140,9 @@ def recommend(message, args, started):
     words = queries or [english]
     message.timings["videos"] = {"words": words, "ids": [v.id for v, _ in picks], "searches": found.searches}
     if picks:
-        message.reply = written(words[0], picks)
+        parts = written(words[0], picks)
+        message.reply = "\n\n".join(parts)
+        message.timings["videos"]["sizes"] = [len(part) for part in parts]
     elif found.failed and not found.videos:
         message.reply = FAILED
     else:
@@ -266,8 +269,30 @@ def _pick(pool, message, queries, videos, seconds, found):
 
 
 def written(words, picks):
-    parts = [f"유튜브에서 '{words}'(으)로 찾은 영상입니다."]
+    """카톡에 보낼 글들. 카톡은 글 하나에 미리보기를 하나만 붙이므로 영상마다 나누고 주소를 맨 끝에 둔다."""
+    parts = []
     for n, (v, why) in enumerate(picks, 1):
         who = " · ".join(filter(None, (v.channel, "" if v.korean else "해외 영상")))
-        parts.append("\n".join(filter(None, (f"{n}. {v.title}", who, why, v.url))))
-    return "\n\n".join([*parts, NOTE])
+        about = "\n".join(filter(None, (f"{n}. {v.title}", who, why)))
+        # 주소 바로 앞까지가 영상 이야기다. 머리말은 첫 글에, 꼬리말은 마지막 글의 주소 앞에
+        head = f"유튜브에서 '{words}'(으)로 찾은 영상입니다.\n\n" if n == 1 else ""
+        parts.append(f"{head}{about}\n" + (f"\n{NOTE}\n" if n == len(picks) else "") + v.url)
+    return parts
+
+
+def replies(message):
+    """답을 영상마다 나눈 글들. 이으면(빈 줄 하나) 저장된 답과 같다. 나눌 것이 없으면 빈 목록.
+
+    저장된 답은 하나이고 나눈 글의 길이(sizes)만 적어 둔다. 영상 목록은 늘 답의 맨 끝에 있다.
+    목록 앞에 붙은 다른 말은 첫 글에 넣는다.
+    """
+    sizes = mark(message).get("sizes")
+    if not isinstance(sizes, list) or not 2 <= len(sizes) <= MAX_REPLIES or not all(type(n) is int and n > 0 for n in sizes):
+        return []
+    text, parts = message.reply, []
+    for size in reversed(sizes[1:]):
+        if len(text) <= size + 2 or text[-size - 2:-size] != "\n\n":
+            return []
+        parts.append(text[-size:])
+        text = text[:-size - 2]
+    return [text, *reversed(parts)]
