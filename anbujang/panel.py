@@ -22,7 +22,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
 from . import gemini, library, memory, photos, usage, views
-from .models import LINK_DAYS, Memory, Message, Photo, Room, Setting, Summary
+from .models import LINK_DAYS, Memory, Message, Outbound, Photo, Room, Setting, Summary
 
 PAGE_SIZE = 20
 PHOTO_PAGE_SIZE = 24
@@ -43,6 +43,7 @@ SETTING_PARTS = {
     "names": "대표님 방과 알림",
     "rules": "지금 규칙",
     "memory": "기억하는 것",
+    "sent": "대표님 지시로 보낸 글",
 }
 HELP_PARTS = {
     "call": "부르는 법",
@@ -254,6 +255,10 @@ def settings_page(request, part=None):
         raise Http404
     frame = _frame("settings", opened=part is not None, part=part or "usage", parts=SETTING_PARTS)
     setting, part = frame["setting"], frame["part"]
+    if part == "sent":
+        frame["sent_rows"] = Paginator(
+            Outbound.objects.exclude(confirmed_at=None), PAGE_SIZE
+        ).get_page(request.GET.get("page"))
     if part == "usage":
         frame.update(
             limit_reply=views.LIMIT_REPLY,

@@ -37,6 +37,15 @@
         <h3>받은 사진</h3>
         {% include "anbujang/_photo_space.html" %}
         <p><a class="b" href="{% url 'anbujang_panel:photo_list' %}">받은 사진 모아 보기</a></p>
+        {% elif part == 'sent' %}
+        <h2>대표님 지시로 보낸 글</h2>
+        <p class="sub">대표님 방에서 "○○ 방에 이렇게 보내 줘"라고 하시고, 보여 드린 글을 승낙하신 것만 나갑니다. 답하기로 켜 두신 방에만 보냅니다. '카톡에 넘김'은 안부장 폰이 카톡에 글을 넘긴 데까지 확인했다는 뜻입니다.</p>
+        {% for row in sent_rows %}
+        <div class="said"><strong>{{ row.target_name }}</strong> <span class="sub">{{ row.confirmed_at|date:"Y-m-d H:i" }} · {{ row.get_status_display }}</span><br>{{ row.text|linebreaksbr }}</div>
+        {% empty %}
+        <p>아직 없습니다.</p>
+        {% endfor %}
+        {% if sent_rows.has_next %}<p><a class="b" href="?page={{ sent_rows.next_page_number }}">더 옛 글</a></p>{% endif %}
         {% elif part == 'names' %}
         <h2>대표님 방과 알림</h2>
         <form class="row" method="post" action="{% url 'anbujang_panel:save_owner' %}">

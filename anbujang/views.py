@@ -3,6 +3,7 @@
 POST /api/anbujang/messages/  카톡 글을 받아 답을 돌려준다
 POST /api/anbujang/log/       답할 것이 아닌 글을 묶어 받아 저장만 한다
 POST /api/anbujang/photos/    그 글의 사진을 받아 저장만 한다
+POST /api/anbujang/sent/      다른 방에 보낸 결과를 받고 대표님께 드릴 말을 돌려준다
 GET  /api/anbujang/rooms/     방 목록을 준다
 POST /api/anbujang/rooms/seen/  알림이 온 방을 알려 온다(꺼진 채로 등록)
 
@@ -26,8 +27,8 @@ from django.utils.crypto import constant_time_compare
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 
-from . import gemini, library, memory, photos, pictures, quiz, router, usage
-from .models import Memory, Message, Photo, PhotoLink, QuizState, Room, Setting
+from . import gemini, library, memory, outbound, photos, pictures, quiz, router, usage
+from .models import Memory, Message, Outbound, Photo, PhotoLink, QuizState, Room, Setting
 
 try:
     import resource
@@ -53,6 +54,7 @@ STALE_AFTER = timedelta(seconds=60)  # 이보다 오래된 '만드는 중'은 �
 MAX_ATTEMPTS = 3  # 실패한 글 하나를 다시 물어보는 횟수
 ANSWER_WITHIN = 28  # 초. 폰 앱은 30초까지 기다린다
 GROUP_PHOTO_REPLY = "사진 링크는 1:1 방에서만 보내 드립니다."
+SENDING = "카톡에 넘기는 중입니다."  # 대화 기록에만 남는다. 결과가 오면 바뀐다
 GENERAL_NOTE = "studynamu 자료에는 없어 일반 지식으로 답한 것입니다."
 MAX_SOURCES = 3
 ASK_BACK = "기출문제를 드릴까요, 아니면 설명해 드릴까요?"
@@ -204,6 +206,11 @@ def messages(request):
     if needs_answer:
         _answer(message, jpeg)
         memory.summarize_later(message)
+    send = outbound.handed(message)
+    if send:
+        # 결과는 앱이 알려 온 뒤 sent 가 말씀드린다. 응답을 놓쳐 다시 물어도 같은 id 다
+        payload = outbound.payload(send)
+        return {"reply": "", "skip": True, "message_id": message.pk, **({"send": payload} if payload else {})}
     if message.is_silent:
         return {"reply": "", "skip": True, "message_id": message.pk}
     return {"reply": message.reply_text, "message_id": message.pk}
@@ -271,6 +278,21 @@ def save_photo(request):
             raise ApiError(507, "storage_full") from None
     photos.link(room, [data["client_id"]], photo)
     return {"photo_id": photo.pk}
+
+
+@api("POST")
+def sent(request):
+    """앱이 카톡에 넘긴 결과. 같은 것을 다시 알려 오면 처음 결과로 같은 답을 준다."""
+    data = _json_body(request, MAX_SEEN_BODY_BYTES)
+    key, ok, reason = _string(data, "id", 64), data.get("ok"), data.get("reason")
+    if type(ok) is not bool:
+        raise ApiError(400, "invalid_ok")
+    if not ok and (not isinstance(reason, str) or reason not in outbound.REASONS):
+        raise ApiError(400, "invalid_reason")
+    row = Outbound.objects.select_related("confirmed_by").filter(key=key).exclude(confirmed_by=None).first()
+    if row is None:
+        raise ApiError(404, "unknown_send")
+    return {"reply": outbound.report(row, ok, reason)}
 
 
 def _check_key(request):
@@ -404,7 +426,9 @@ def _receive(room, data):
         if recent.count() >= RATE_LIMIT:
             raise ApiError(429, "rate_limited")
         # 풀던 문제에 '3번', '다음'이라고 한 글은 제미나이를 쓰지 않아 상한에 걸리지 않는다
-        free = data["image"] is None and _quiz_shortcut(room, setting, data["text"])
+        free = data["image"] is None and (
+            _draft_shortcut(room, setting, data["text"]) or _quiz_shortcut(room, setting, data["text"])
+        )
         if not free and usage.used_today().exclude(
             client_id=data["client_id"]
         ).count() >= setting.daily_limit:
@@ -462,6 +486,7 @@ class Extra:
     items: list = field(default_factory=list)  # 링크로 붙일 사진들
     state: QuizState | None = None  # 풀던 문제의 새 상태
     note: str = ""  # 기억해 둘 말
+    keep_draft: bool = False  # 보낼 글의 확인을 계속 기다린다
 
 
 def _faults():
@@ -509,11 +534,51 @@ def _quiz_shortcut(room, setting, text):
     return (state, *short) if short else None
 
 
+def _draft_shortcut(room, setting, text):
+    """보낼 글의 확인을 기다리는 중이고 뜻이 뚜렷한 짧은 말이면 (그 글, 할 일)."""
+    draft = outbound.waiting(room) if setting.is_owner(room) else None
+    act = outbound.shortcut(draft, text) if draft else None
+    return (draft, act) if act else None
+
+
 def _make_reply(message, jpeg, started):
     """message 에 답을 채운다(저장은 하지 않는다)."""
-    room, text = message.room, message.text
     setting = Setting.load()
+    if not setting.is_owner(message.room):
+        return _compose(message, jpeg, started, setting)
+    if outbound.handed(message):  # 앱에 넘긴 뒤 끊겨 다시 온 글
+        message.reply, message.model_name = SENDING, ""
+        return Extra()
+    draft = outbound.waiting(message.room)
+    extra = _compose(message, jpeg, started, setting, draft)
+    if outbound.handed(message):
+        return extra
+    before = [outbound.take_unknown(message.room)]
+    if draft and not extra.keep_draft and outbound.drop(draft) and draft.target:
+        before.append(outbound.DROPPED.format(room=draft.target_name))
+    message.reply = "\n\n".join(part for part in [*before, message.reply] if part)
+    return extra
+
+
+def _act_on_draft(message, draft, act):
+    """확인을 기다리던 글을 보내거나, 그만두거나, 방을 정한다."""
+    if act == "no":
+        outbound.drop(draft)
+        message.reply = outbound.CANCELLED
+    elif act == "yes":
+        message.reply = outbound.confirm(draft, message) or SENDING
+    else:
+        message.reply = outbound.choose(draft, act)
+    return Extra(keep_draft=True)
+
+
+def _compose(message, jpeg, started, setting, draft=None):
+    room, text = message.room, message.text
     is_owner = setting.is_owner(room)
+    plain = None if jpeg else _draft_shortcut(room, setting, text)
+    if plain:
+        message.model_name = ""
+        return _act_on_draft(message, *plain)
     short = None if jpeg else _quiz_shortcut(room, setting, text)
     if short:
         state, name, args = short
@@ -531,7 +596,7 @@ def _make_reply(message, jpeg, started):
     state = quiz.active(room) if quiz_on else None
     asked_at = time.monotonic()
     decision = router.decide(memory.said(message), history, quiz_on, state, has_photo=jpeg is not None,
-                             is_group=room.is_group)
+                             is_group=room.is_group, is_owner=is_owner, draft=draft)
     message.timings["router"] = _ms(asked_at)  # 실패해 기다리기만 한 시간도 든다
     calls = decision.calls if decision else {}
     if room.is_group and (decision is None or "stay_out" in calls):
@@ -540,6 +605,11 @@ def _make_reply(message, jpeg, started):
         else:
             message.model_name = settings.ANBUJANG_ROUTER_MODEL
         raise NotCalled("" if decision else "router_failed")
+
+    if is_owner:
+        extra = _send_calls(message, calls, decision, draft, jpeg, earlier)
+        if extra:
+            return extra
 
     for name, args in calls.items():
         if name in router.QUIZ_CALLS:
@@ -587,7 +657,9 @@ def _make_reply(message, jpeg, started):
     if "recall_talk" in calls:
         recalled = memory.recall(message, calls["recall_talk"], skip=[m.pk for m in earlier])
     left = ANSWER_WITHIN - (time.monotonic() - started)
-    background = memory.background(room, recalled, memory.around(message))
+    background = "\n\n".join(part for part in (
+        memory.background(room, recalled, memory.around(message)), outbound.records(room, is_owner)
+    ) if part)
     asked_at = time.monotonic()
     try:
         answer = gemini.ask(
@@ -614,6 +686,32 @@ def _make_reply(message, jpeg, started):
     if decision:
         _count_tokens(message, decision)
     return Extra(found.items)
+
+
+def _send_calls(message, calls, decision, draft, jpeg, earlier):
+    """다른 방에 보내는 일이면 처리하고 Extra 를, 아니면 None 을 돌려준다."""
+    if decision is None:
+        if draft or outbound.ORDER.search(message.text):
+            message.reply = outbound.FAILED  # 보내지 않고 보냈다고 하지 않게
+            return Extra(keep_draft=True)
+        return None
+    if "cancel_send" in calls and draft:
+        _routed_only(message, decision)
+        return _act_on_draft(message, draft, "no")
+    for name in ("edit_send", "send_message"):
+        if name in calls:
+            _routed_only(message, decision)
+            message.reply = outbound.order(
+                message, calls[name], has_photo=jpeg is not None, draft=draft, turns=earlier[-router.TURNS:]
+            )
+            return Extra(keep_draft=True)
+    if "confirm_send" in calls and draft:
+        _routed_only(message, decision)
+        if outbound.AGREE.search(message.text) and not outbound.DOUBT.search(message.text) and not jpeg:
+            return _act_on_draft(message, draft, "yes")
+        message.reply = outbound.AGAIN
+        return Extra(keep_draft=True)
+    return None
 
 
 def _source_note(sources, used, asked):
