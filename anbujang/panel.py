@@ -26,8 +26,7 @@ from .models import LINK_DAYS, Memory, Message, Photo, Room, Setting, Summary
 
 PAGE_SIZE = 20
 NEARLY_FULL = 80  # 하루 상한의 몇 %부터 얼마 안 남았다고 알릴지
-# 방을 열면 보이는 최근 대화: 답한 글, 모든 글, 기록만 하는 방의 글(시간 차례로 읽는다)
-ROOM_TALKS, ROOM_TALKS_ALL, ROOM_TALKS_READ = 10, 30, 50
+ROOM_TALKS = 30  # 방의 대화창 한 쪽에 보일 글
 
 # 방의 상태 셋
 REPLY, LOG, OFF = "answer", "log", "off"
@@ -147,6 +146,35 @@ def _light(page):
     return page
 
 
+def _chat(talks, owner_room, single=False):
+    """대화창의 말풍선들. talks 는 오래된 것부터.
+
+    쓴 글은 오른쪽, 안부장 답은 왼쪽. 단톡방에서는 대표님 방의 이름으로 온 글만
+    오른쪽이고, 대표님 방을 정하지 않았거나 이름이 다르면 왼쪽에 이름과 함께 둔다.
+    """
+    owner = owner_room.name.strip() if owner_room else None
+    rows = []
+
+    def add(m, side, who, at, is_reply=False, note=""):
+        at = timezone.localtime(at)
+        before = rows[-1] if rows else None
+        new_day = before is None or before["at"].date() != at.date()
+        rows.append({
+            "photos": [m.photo] if m.photo and not is_reply else [],
+            "m": m, "side": side, "who": who, "at": at, "is_reply": is_reply, "note": note, "new_day": new_day,
+            "first": new_day or (before["side"], before["who"], before["is_reply"]) != (side, who, is_reply),
+        })
+
+    for m in talks:
+        mine = not m.room.is_group or m.sender.strip() == owner
+        quiet = m.is_silent or (single and m.status not in ANSWERED)
+        add(m, "right" if mine else "left", m.sender, m.received_at, note=m.status_text if quiet else "")
+        if m.reply or m.status in (Message.Status.PENDING, Message.Status.FAILED):
+            note = m.status_text if m.status == Message.Status.LIMITED else ""
+            add(m, "left", "안부장", m.replied_at or m.received_at, is_reply=True, note=note)
+    return rows
+
+
 def _messages():
     return Message.objects.select_related("room", "photo", "photo_link")
 
@@ -174,20 +202,17 @@ def index(request, pk=None):
     mode = room.mode if room else OFF
     # 기록만 하는 방은 답한 글이 없으니 모든 글로 연다
     show_all = request.GET.get("show", "all" if mode == LOG else "") == "all"
-    reading = show_all and mode == LOG
     talks = _messages().filter(room=room)
     if not show_all:
         talks = talks.filter(status__in=ANSWERED)
-    size = ROOM_TALKS_READ if reading else ROOM_TALKS_ALL if show_all else ROOM_TALKS
-    talks = _light(Paginator(talks, size).get_page(request.GET.get("page"))) if room else []
-    if reading:
-        talks.object_list = list(talks.object_list)[::-1]  # 쪽 안에서는 옛 글부터 읽어 내려간다
+    talks = Paginator(talks, ROOM_TALKS).get_page(request.GET.get("page")) if room else []
     return render(request, "anbujang/rooms.html", {
         **frame,
         "room": room,
         "talks": talks,
         "mode": mode,
-        "reading": reading,
+        "rows": _chat(list(talks)[::-1], setting.owner_room),
+        "page_query": f"show={'all' if show_all else 'answered'}&",
         "show_all": show_all,
         "notes": room.memories.all() if room else [],
         "summary": Summary.objects.filter(room=room).exclude(text="").first() if room else None,
@@ -231,8 +256,10 @@ def log(request, pk=None):
         rows = rows.filter(status__in=ANSWERED)
     page = _light(Paginator(rows, PAGE_SIZE).get_page(request.GET.get("page")))
     chosen = get_object_or_404(_messages(), pk=pk) if pk is not None else next(iter(page), None)
+    frame = _frame("log", opened=pk is not None)
     return render(request, "anbujang/log.html", {
-        **_frame("log", opened=pk is not None),
+        **frame,
+        "rows": _chat([chosen], frame["owner_room"], single=True) if chosen else [],
         "page": page,
         "m": chosen,
         "word": word,

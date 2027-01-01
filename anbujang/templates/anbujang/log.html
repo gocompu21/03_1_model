@@ -38,18 +38,23 @@
         </div>
         {% endif %}
 {% endblock %}
+{% block kind %}{% if m %}chatting{% endif %}{% endblock %}
 {% block detail %}
         <a class="b back" href="{% url 'anbujang_panel:log' %}{% if here_query %}?{{ here_query }}{% endif %}">목록으로</a>
         {% if m %}
         <h2><a href="{% url 'anbujang_panel:room' m.room_id %}">{{ m.room.name }}</a></h2>
-        <p class="sub" style="margin-bottom: 20px">{{ m.received_at|date:"Y년 n월 j일 H:i" }}, {% if m.room.is_group %}단톡방{% else %}1:1{% endif %}{% if m.room.deleted_at %} (숨긴 방){% endif %}</p>
-        {% include "anbujang/_message.html" %}
+        <p class="sub">{{ m.received_at|date:"Y년 n월 j일 H:i" }}, {% if m.room.is_group %}단톡방{% else %}1:1{% endif %}{% if m.room.deleted_at %} (숨긴 방){% endif %}</p>
+        {% include "anbujang/_chat.html" with single=True %}
+        <details class="manage">
+        <summary>상태와 걸린 시간 보기</summary>
         <dl class="facts">
             <dt>상태</dt><dd><strong class="{{ m.status }}">{{ m.status_text }}</strong></dd>
             {% if m.elapsed_ms is not None %}<dt>걸린 시간</dt><dd>{{ m.seconds }}초{% if m.stages %} ({{ m.stages }}){% endif %}</dd>{% endif %}
             {% if m.error_code %}<dt>오류 코드</dt><dd>{{ m.error_code }}</dd>{% endif %}
             {% if m.sources %}<dt>넘긴 자료</dt><dd>{{ m.sources|join:", " }}</dd>{% endif %}
+            {% if m.input_tokens is not None %}<dt>토큰</dt><dd>보낸 것 {{ m.input_tokens|intcomma }}, 받은 것 {{ m.output_tokens|default:0|intcomma }}</dd>{% endif %}
         </dl>
+        </details>
         {% else %}
         <p class="none">고를 대화가 없습니다.</p>
         {% endif %}

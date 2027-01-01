@@ -1,0 +1,19 @@
+{# 카톡 대화창. rows: panel._chat 이 만든 말풍선들(오래된 것부터), single: 글 하나만 열었을 때 #}
+<div class="chat{% if single %} single{% endif %}" role="region" aria-label="대화" tabindex="0">
+<div>
+    {% if talks.has_next %}<p class="more"><a class="b" href="?{{ page_query }}page={{ talks.next_page_number }}">지난 대화 보기</a><span>{{ talks.number }} / {{ talks.paginator.num_pages }}쪽</span></p>{% endif %}
+    {% for row in rows %}{% with m=row.m %}
+    {% if row.new_day %}<p class="day"><span>{{ row.at|date:"Y년 n월 j일 l" }}</span></p>{% endif %}
+    <div class="line {{ row.side }}{% if row.first %} first{% endif %}{% if row.is_reply %} bot{% endif %}">
+        {% if row.first and row.side == 'left' %}<span class="face" aria-hidden="true">{{ row.who|slice:":1" }}</span>{% endif %}
+        <span class="who{% if row.side == 'right' %} unseen{% elif not row.first %} unseen{% endif %}">{{ row.who }}</span>
+        <div class="bubble{% if row.is_reply and not m.reply %} wait{% endif %}">{% if not row.is_reply %}{% for photo in row.photos %}{% if photo.file %}<a class="photo" href="{% url 'anbujang_panel:photo' photo.pk %}" target="_blank"><img src="{% url 'anbujang_panel:photo' photo.pk %}" alt="함께 보낸 사진. 누르면 크게 보입니다" loading="lazy"></a>{% else %}(사진은 보관 기간이 지나 지웠습니다)
+{% endif %}{% endfor %}{{ m.text }}{% elif m.reply %}{{ m.reply }}{% if m.source_note %}<span class="source">{{ m.source_note }}</span>{% endif %}{% if m.photo_link %}<span class="source">보낸 사진 링크: {% if m.photo_link.is_open %}<a href="{{ m.photo_link.url }}" target="_blank" rel="noopener">{{ m.photo_link.title }}</a> ({{ m.photo_link.expires_at|date:"n월 j일" }}에 닫힘){% else %}{{ m.photo_link.title }} (기간이 지나 닫힘){% endif %}</span>{% endif %}{% elif m.status == 'pending' %}아직 답을 만드는 중입니다.{% else %}<strong>실패:</strong> 답을 가져오지 못했습니다.{% endif %}</div>
+        <span class="time">{% if row.note %}<b>{{ row.note }}</b> {% endif %}{% if single %}{{ row.at|date:"H:i" }}{% else %}<a href="{% url 'anbujang_panel:message' m.pk %}?room={{ m.room_id }}{% if show_all %}&amp;status=all{% endif %}" title="이 글 자세히">{{ row.at|date:"H:i" }}</a>{% endif %}</span>
+    </div>
+    {% endwith %}{% empty %}
+    <p class="day"><span>아직 대화가 없습니다.{% if not show_all %} 답하지 않은 글은 '모든 글'에서 보입니다.{% endif %}</span></p>
+    {% endfor %}
+    {% if talks.has_previous %}<p class="more"><a class="b" href="?{{ page_query }}page={{ talks.previous_page_number }}">새 대화 보기</a></p>{% endif %}
+</div>
+</div>

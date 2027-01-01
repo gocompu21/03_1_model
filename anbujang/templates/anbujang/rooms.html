@@ -44,6 +44,7 @@
             {% endfor %}
         </details>
 {% endblock %}
+{% block kind %}{% if room %}chatting{% endif %}{% endblock %}
 {% block detail %}
         <a class="b back" href="{% url 'anbujang_panel:index' %}">목록으로</a>
         {% if room %}
@@ -68,6 +69,9 @@
             </form>
             {% endif %}
         </div>
+        {% if not room.deleted_at or notes or summary %}
+        <details class="manage"{% if room.is_new and not room.deleted_at %} open{% endif %}>
+        <summary>{% if room.deleted_at %}기억하는 것{% elif room.is_new %}숨기기{% else %}방 관리<span class="long sub">{% if notes or summary %}수정, 삭제, 기억하는 것{% else %}수정, 삭제{% endif %}</span>{% endif %}</summary>
         {% if room.is_new and not room.deleted_at %}
         <div class="acts">
             <form method="post" action="{% url 'anbujang_panel:delete_room' room.pk %}">{% csrf_token %}<button class="b" aria-label="{{ room.name }} 방 숨기기">숨기기</button></form>
@@ -85,39 +89,14 @@
         {% for note in notes %}{% include "anbujang/_note.html" %}{% endfor %}
         {% if summary %}{% include "anbujang/_summary.html" %}{% endif %}
         {% endif %}
+        </details>
+        {% endif %}
 
-        <h3 id="talks">최근 대화</h3>
         <div class="pick" role="group" aria-label="볼 글 고르기">
-            <a class="b" href="{% url 'anbujang_panel:room' room.pk %}?show=answered#talks"{% if not show_all %} aria-current="true"{% endif %}>답한 글</a>
-            <a class="b" href="{% url 'anbujang_panel:room' room.pk %}?show=all#talks"{% if show_all %} aria-current="true"{% endif %}>모든 글</a>
+            <a class="b" href="{% url 'anbujang_panel:room' room.pk %}?show=answered"{% if not show_all %} aria-current="true"{% endif %}>답한 글</a>
+            <a class="b" href="{% url 'anbujang_panel:room' room.pk %}?show=all"{% if show_all %} aria-current="true"{% endif %}>모든 글</a>
         </div>
-        {% if reading and talks %}
-        <p class="sub">{% if talks.number == 1 %}맨 아래가 가장 새 글입니다. {% endif %}한 쪽에 50개까지 보입니다.</p>
-        {% include "anbujang/_talk_pager.html" %}
-        {% endif %}
-        {% for m in talks %}
-        {% if reading %}
-        {% ifchanged m.received_at|date:"Y-m-d" %}<h4 class="day">{{ m.received_at|date:"n월 j일 l" }}</h4>{% endifchanged %}
-        <article class="read">
-            <p class="who">{{ m.sender }} <a href="{% url 'anbujang_panel:message' m.pk %}?room={{ room.pk }}&amp;status=all">{{ m.received_at|date:"H:i" }}</a></p>
-            {% if m.photo_id %}{% include "anbujang/_photo.html" %}{% endif %}
-            <div class="text">{{ m.text }}</div>
-            {% if m.reply %}<div class="said answer"><span class="who">안부장</span>{{ m.reply }}</div>{% endif %}
-        </article>
-        {% else %}
-        {% if m.is_light %}
-        <p class="quiet"><a href="{% url 'anbujang_panel:message' m.pk %}?room={{ room.pk }}&amp;status=all">{{ m.received_at|date:"n월 j일 H:i" }}</a> {% if m.status == 'skipped' %}<strong>답 안 함</strong> {% endif %}{{ m.sender }}: {% if m.photo_id %}(사진) {% endif %}{{ m.text|truncatechars:80 }}</p>
-        {% else %}
-        <article class="talk">
-            <p class="sub">{{ m.received_at|date:"n월 j일 H:i" }}, {{ m.status_text }}</p>
-            {% include "anbujang/_message.html" %}
-        </article>
-        {% endif %}
-        {% endif %}
-        {% empty %}
-        <p class="none">아직 대화가 없습니다.{% if not show_all %} 답하지 않은 글은 '모든 글'에서 보입니다.{% endif %}</p>
-        {% endfor %}
-        {% if talks %}{% include "anbujang/_talk_pager.html" %}{% endif %}
+        {% include "anbujang/_chat.html" %}
         {% else %}
         <h2>아직 방이 없습니다</h2>
         <p class="none">아직 대화가 없습니다. 새로 발견된 방에서 켜거나 '방 추가'로 넣어 주세요.</p>

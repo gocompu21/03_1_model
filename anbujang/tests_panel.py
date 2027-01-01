@@ -92,10 +92,10 @@ class PanelPageTests(TestCase):
         self.assertEqual(self.found(""), ["답한 글"])
         self.assertEqual(self.found("?status=all"), ["오늘 산에 가요", "답한 글"])
         self.assertContains(self.client.get(f"{PANEL}log/?status=all"), "item light")
-        self.assertContains(self.client.get(f"{PANEL}log/{quiet.pk}/"), "답을 보내지 않았습니다")
+        self.assertContains(self.client.get(f"{PANEL}log/{quiet.pk}/"), "<b>noted</b>")
         url = f"{PANEL}room/{self.room.pk}/"
         self.assertNotContains(self.client.get(url), "오늘 산에 가요")
-        self.assertContains(self.client.get(url + "?show=all"), 'class="quiet"')
+        self.assertContains(self.client.get(url + "?show=all"), "오늘 산에 가요")
 
     def test_pages_keep_search_and_stay_small(self):
         for i in range(70):
@@ -104,7 +104,7 @@ class PanelPageTests(TestCase):
         self.assertEqual(len(r.context["page"]), 20)
         self.assertContains(r, "status=all&amp;page=3")
         url = f"{PANEL}room/{self.room.pk}/"
-        for query, size in (("", 10), ("?page=4", 5), ("?show=all", 30), ("?show=all&page=3", 10)):
+        for query, size in (("", 30), ("?page=2", 5), ("?show=all", 30), ("?show=all&page=3", 10)):
             with CaptureQueriesContext(connection) as queries:
                 self.assertEqual(len(self.client.get(url + query).context["talks"]), size)
             self.assertLess(len(queries), 25)
@@ -191,8 +191,41 @@ class PanelPageTests(TestCase):
             self.add(f"글{i}", "logged", room=self.group)
         url = PANEL + f"room/{self.group.pk}/"
         r = self.client.get(url)
-        texts = [m.text for m in r.context["talks"]]
-        self.assertEqual((texts[0], texts[-1], len(texts)), ("글5", "글54", 50))
+        texts = [row["m"].text for row in r.context["rows"]]
+        self.assertEqual((texts[0], texts[-1], len(texts)), ("글25", "글54", 30))
         self.assertContains(r, "이 방에는 아무 글도 보내지 않고")
-        self.assertEqual([m.text for m in self.client.get(url + "?page=2").context["talks"]], [f"글{i}" for i in range(5)])
-        self.assertEqual(len(self.client.get(url + "?show=answered").context["talks"]), 0)
+        texts = [row["m"].text for row in self.client.get(url + "?page=2").context["rows"]]
+        self.assertEqual(texts, [f"글{i}" for i in range(25)])
+        self.assertEqual(self.client.get(url + "?show=answered").context["rows"], [])
+
+    def chat(self, room, query="?show=all"):
+        rows = self.client.get(PANEL + f"room/{room.pk}/{query}").context["rows"]
+        return [(row["side"], row["who"], row["first"]) for row in rows]
+
+    def test_chat_sides(self):
+        """1:1 은 상대가 오른쪽. 단톡방은 대표님 방과 이름이 같은 사람만 오른쪽."""
+        self.add(reply="답", sender="솔숲지기")
+        self.assertEqual(self.chat(self.room), [("right", "솔숲지기", True), ("left", "안부장", True)])
+        self.add("하나", "logged", room=self.group)
+        self.add("둘", "logged", room=self.group)
+        self.add("셋", reply="답", room=self.group, sender="솔숲지기 ")
+        self.add("넷", "logged", room=self.group, sender="안부장")  # 이름이 같은 다른 사람
+        two = [("left", "나루", True), ("left", "나루", False)]
+        rest = [("left", "안부장", True), ("left", "안부장", True)]
+        self.assertEqual(self.chat(self.group), two + [("left", "솔숲지기 ", True)] + rest)  # 대표님 방이 없으면 왼쪽
+        Setting.objects.update_or_create(pk=1, defaults={"owner_room": self.room})
+        self.assertEqual(self.chat(self.group), two + [("right", "솔숲지기 ", True)] + rest)
+
+    def test_chat_marks(self):
+        """답이 없는 까닭과 하루가 바뀐 줄, 눌러야 보이는 기록"""
+        old = self.add("어제 글", reply="답", source_note="근거: 기본서", input_tokens=1234, output_tokens=5)
+        Message.objects.filter(pk=old.pk).update(received_at=timezone.now() - timedelta(days=1))
+        self.add("못 받음", "failed")
+        self.add("기다림", "pending")
+        self.add("안 부름", "skipped")
+        r = self.client.get(PANEL + f"room/{self.room.pk}/?show=all")
+        for text in ("근거: 기본서", "답을 가져오지 못했습니다", "아직 답을 만드는 중입니다", "<b>부른 것이 아니라 답 안 함</b>"):
+            self.assertContains(r, text)
+        self.assertEqual(sum(row["new_day"] for row in r.context["rows"]), 2)
+        self.assertNotContains(r, "1,234")
+        self.assertContains(self.client.get(PANEL + f"log/{old.pk}/"), "보낸 것 1,234, 받은 것 5")

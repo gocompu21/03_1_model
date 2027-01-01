@@ -1,7 +1,0 @@
-        {% if talks.has_other_pages %}
-        <div class="pager" role="navigation" aria-label="이 방의 대화 쪽 넘기기">
-            {% if talks.has_previous %}<a class="b" href="{% url 'anbujang_panel:room' room.pk %}?show={% if show_all %}all{% else %}answered{% endif %}&amp;page={{ talks.previous_page_number }}#talks">새 기록</a>{% else %}<span></span>{% endif %}
-            <span>{{ talks.number }} / {{ talks.paginator.num_pages }}쪽</span>
-            {% if talks.has_next %}<a class="b" href="{% url 'anbujang_panel:room' room.pk %}?show={% if show_all %}all{% else %}answered{% endif %}&amp;page={{ talks.next_page_number }}#talks">지난 기록</a>{% else %}<span></span>{% endif %}
-        </div>
-        {% endif %}
