@@ -124,6 +124,17 @@ def small(photo):
     return path
 
 
+def shape(photo):
+    """사진의 (너비, 높이). 그림은 펼치지 않고 머리말만 읽는다. 파일이 없거나 깨졌으면 None."""
+    from PIL import Image
+
+    try:
+        with Image.open(photo.file.path) as image:
+            return image.size
+    except (OSError, ValueError):
+        return None
+
+
 def disk():
     """사진을 두는 디스크의 (남은 바이트, 쓴 비율 %). df 와 같은 방식으로 센다."""
     path = settings.ANBUJANG_PHOTO_DIR

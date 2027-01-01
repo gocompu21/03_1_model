@@ -128,6 +128,19 @@
         </form>
     </dialog>
     {% endif %}
+    {% if room %}
+    <dialog id="calendar" class="calendar" aria-labelledby="calendar-title" data-days="{% url 'anbujang_panel:days' room.pk %}?show={% if show_all %}all{% else %}answered{% endif %}" data-go="{% url 'anbujang_panel:room' room.pk %}?show={% if show_all %}all{% else %}answered{% endif %}&amp;day=">
+        <div>
+            <header>
+                <button type="button" aria-label="앞 달"></button>
+                <h3 id="calendar-title" aria-live="polite"></h3>
+                <button type="button" aria-label="다음 달"></button>
+            </header>
+            <div class="week" aria-hidden="true"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div>
+            <div class="dates"></div>
+        </div>
+    </dialog>
+    {% endif %}
     <dialog id="add-room" aria-labelledby="add-title">
         <h3 id="add-title">방 추가</h3>
         <form method="post" action="{% url 'anbujang_panel:add_room' %}" class="room-form">
@@ -216,51 +229,196 @@
                 askTold(form.elements.name.value.trim(), kind.value === '1', mode.value, form);
             });
         });
-        // 위로 올리면 지난 대화를 한 쪽씩 이어 붙인다. 못 가져오면 단추가 남아 다시 누를 수 있다.
-        // 대화창은 아래를 기준으로 움직여서(column-reverse) 위에 붙여도 보던 자리가 그대로다
+        // 대화창. 위아래로 움직이면 앞뒤 대화를 30개씩 이어 붙인다. 못 가져오면 단추가 남아 다시 누를 수 있다
         (function () {
             const chat = document.querySelector('.chat');
-            if (!chat || !window.IntersectionObserver) return;
+            if (!chat) return;
             const list = chat.firstElementChild;
-            const watch = new IntersectionObserver(function (seen) {
-                if (seen.some(function (s) { return s.isIntersecting; })) load();
-            }, {root: chat, rootMargin: '400px 0px 0px'});
+
+            // 보던 글과 그 자리. 아래에 글이 붙거나 사진이 늦게 떠도 이 글이 그 자리에 있게 한다.
+            // 마지막 글까지 내려와 있으면 null: 대화창이 아래를 기준으로 움직여서(column-reverse) 그대로 맨 아래다
+            let held = null;
+            const top = function (line) { return line.querySelector('.bubble').getBoundingClientRect().top; };
+            function hold() {
+                held = null;
+                if (chat.scrollTop > -2 && !list.querySelector('[data-newer]')) return;
+                const lines = list.querySelectorAll('.line'), edge = chat.getBoundingClientRect().top;
+                let low = 0, high = lines.length - 1;
+                while (low < high) {
+                    const middle = (low + high) >> 1;
+                    if (lines[middle].getBoundingClientRect().bottom > edge) high = middle; else low = middle + 1;
+                }
+                if (lines[low]) held = {line: lines[low], top: top(lines[low]) - edge};
+            }
+            function keep() {
+                if (!held) return;
+                const moved = top(held.line) - chat.getBoundingClientRect().top - held.top;
+                if (Math.abs(moved) >= 1) chat.scrollTop += moved;
+            }
+
+            // 이어 붙인 뒤 시각 차례, 날짜, 이름·꼬리·시각을 서버(panel._chat)와 같은 규칙으로 다시 맞춘다
+            function tidy() {
+                const days = {}, lines = [...list.querySelectorAll('.line')];
+                list.querySelectorAll('.day').forEach(function (day) { days[day.dataset.day] = day; });
+                lines.sort(function (a, b) { return a.dataset.at < b.dataset.at ? -1 : a.dataset.at > b.dataset.at ? 1 : 0; });
+                const older = list.querySelector('[data-older]');
+                let spot = older ? older.nextElementSibling : list.firstElementChild, before = null;
+                const put = function (e) {
+                    if (e === spot) spot = spot.nextElementSibling; else list.insertBefore(e, spot);
+                };
+                const same = function (a, b) {
+                    return a.dataset.at.slice(0, 16) === b.dataset.at.slice(0, 16)
+                        && ['right', 'bot'].every(function (c) { return a.classList.contains(c) === b.classList.contains(c); })
+                        && a.querySelector('.who').textContent === b.querySelector('.who').textContent;
+                };
+                lines.forEach(function (line) {
+                    const day = line.dataset.at.slice(0, 10), first = !before || !same(before, line);
+                    if (!before || before.dataset.at.slice(0, 10) !== day) put(days[day]);
+                    put(line);
+                    line.classList.toggle('first', first);
+                    line.querySelector('.who').classList.toggle('unseen', !first || line.classList.contains('right'));
+                    line.querySelector('.time a').hidden = false;
+                    if (!first) before.querySelector('.time a').hidden = true;
+                    before = line;
+                });
+            }
+
             let busy = false;
-            function load() {
-                const more = list.querySelector('[data-older]');
-                if (!more || busy) return;
-                busy = true;
+            const watch = window.IntersectionObserver && new IntersectionObserver(function (seen) {
+                seen.forEach(function (s) { if (s.isIntersecting) load(s.target); });
+            }, {root: chat, rootMargin: '400px 0px'});
+            function look() {
+                if (!watch) return;
                 watch.disconnect();
-                const link = more.querySelector('a'), name = link.textContent;
-                link.textContent = '지난 대화를 가져오는 중';
+                list.querySelectorAll('.more:not([data-failed])').forEach(function (more) { watch.observe(more); });
+            }
+            function load(more) {
+                if (busy || !more.isConnected) return;
+                busy = true;
+                const link = more.querySelector('a'), name = link.textContent, end = 'older' in more.dataset ? '[data-older]' : '[data-newer]';
+                link.textContent = '대화를 가져오는 중';
                 fetch(link.href).then(function (r) {
                     if (!r.ok) throw new Error(r.status);
                     return r.text();
                 }).then(function (html) {
                     const page = new DOMParser().parseFromString(html, 'text/html').querySelector('.chat > div');
                     if (!page) throw new Error('no chat');  // 로그인이 풀렸을 때
-                    const older = [...page.children].filter(function (e) {
-                        // 그사이 새 글이 와서 쪽이 밀리면 이미 보인 글이 또 온다
-                        return e.matches('.day, [data-older]') || (e.dataset.row && !list.querySelector('[data-row="' + e.dataset.row + '"]'));
-                    });
-                    const days = older.filter(function (e) { return e.matches('.day'); }), day = list.querySelector('.day');
-                    if (days.length && day && days[days.length - 1].textContent === day.textContent) day.remove();
-                    more.replaceWith(...older);
-                    busy = false;
-                    const next = list.querySelector('[data-older]');
-                    if (next) watch.observe(next);
+                    more.replaceWith(...[...page.children].filter(function (e) {
+                        if (e.dataset.day) return !list.querySelector('[data-day="' + e.dataset.day + '"]');
+                        return e.matches(end) || (e.dataset.row && !list.querySelector('[data-row="' + e.dataset.row + '"]'));
+                    }));
+                    tidy();
+                    keep();
                 }).catch(function () {
                     link.textContent = name;
+                    more.dataset.failed = '';
+                }).finally(function () {
                     busy = false;
+                    look();
                 });
             }
             list.addEventListener('click', function (event) {
-                if (!event.target.closest('[data-older] a')) return;
-                event.preventDefault();
-                load();
+                const more = event.target.closest('.more a') && event.target.closest('.more'), day = event.target.closest('.day button');
+                if (more) {
+                    event.preventDefault();
+                    delete more.dataset.failed;
+                    load(more);
+                }
+                if (day) openCalendar(day.closest('.day').dataset.day);
             });
-            const first = list.querySelector('[data-older]');
-            if (first) watch.observe(first);
+
+            // 달력에서 고른 날로 왔으면 그날 첫 글부터 보인다
+            const chosen = chat.dataset.start && list.querySelector('.day[data-day="' + chat.dataset.start + '"]');
+            if (chosen) chat.scrollTop += chosen.getBoundingClientRect().top - chat.getBoundingClientRect().top;
+            hold();
+            chat.addEventListener('scroll', hold, {passive: true});
+            if (window.ResizeObserver) {
+                const sizes = new ResizeObserver(keep);
+                sizes.observe(list);
+                sizes.observe(chat);
+            }
+            look();
+
+            // 달력. 대화가 있는 날은 열 때마다 새로 가져온다. 날짜는 모두 '2027-01-05' 꼴의 글자로 다룬다
+            const calendar = document.getElementById('calendar'), dates = calendar.querySelector('.dates');
+            const title = calendar.querySelector('h3'), turns = calendar.querySelectorAll('header button');
+            const two = function (n) { return String(n).padStart(2, '0'); };
+            let talked = [], today = '', from = '', month = '', asked = 0;
+            function shift(text, step) {  // 'YYYY-MM' 은 달로, 'YYYY-MM-DD' 는 날로 옮긴다
+                const p = text.split('-').map(Number), d = new Date(Date.UTC(p[0], p[1] - 1 + (p[2] ? 0 : step), p[2] ? p[2] + step : 1));
+                return d.toISOString().slice(0, text.length);
+            }
+            function draw(focus) {
+                const p = month.split('-').map(Number), blank = new Date(Date.UTC(p[0], p[1] - 1, 1)).getUTCDay();
+                const last = new Date(Date.UTC(p[0], p[1], 0)).getUTCDate(), has = new Set(talked);
+                title.textContent = p[0] + '년 ' + p[1] + '월';
+                dates.replaceChildren();
+                for (let n = 1; n <= last; n += 1) {
+                    const day = month + '-' + two(n), button = document.createElement('button');
+                    button.type = 'button';
+                    button.textContent = n;
+                    button.dataset.date = day;
+                    button.disabled = !has.has(day);
+                    button.setAttribute('aria-label', p[1] + '월 ' + n + '일 ' + '일월화수목금토'[(blank + n - 1) % 7] + '요일' + (button.disabled ? ', 대화 없음' : ''));
+                    if (day === today) button.setAttribute('aria-current', 'date');
+                    if (day === from) button.setAttribute('aria-pressed', 'true');
+                    if (n === 1) button.style.gridColumnStart = blank + 1;
+                    dates.append(button);
+                }
+                turns[0].disabled = month <= (talked[0] || today).slice(0, 7);
+                turns[1].disabled = month >= [today, talked[talked.length - 1] || ''].sort()[1].slice(0, 7);
+                const target = focus && dates.querySelector('[data-date="' + focus + '"]:enabled');
+                if (target) target.focus();
+            }
+            function say(text) {
+                const p = document.createElement('p');
+                p.textContent = text;
+                p.setAttribute('role', 'status');
+                dates.replaceChildren(p);
+            }
+            function openCalendar(day) {
+                const turn = asked += 1;
+                from = day;
+                month = day.slice(0, 7);
+                title.textContent = Number(day.slice(0, 4)) + '년 ' + Number(day.slice(5, 7)) + '월';
+                turns.forEach(function (b) { b.disabled = true; });
+                say('대화가 있는 날을 찾는 중입니다.');
+                calendar.showModal();
+                fetch(calendar.dataset.days).then(function (r) {
+                    if (!r.ok || r.redirected) throw new Error(r.status);  // 로그인이 풀리면 다른 주소로 간다
+                    return r.json();
+                }).then(function (got) {
+                    if (turn !== asked) return;
+                    talked = got.days;
+                    today = got.today;
+                    draw(from);
+                }).catch(function () {
+                    if (turn === asked) say('가져오지 못했습니다. 닫고 다시 눌러 주세요.');
+                });
+            }
+            turns.forEach(function (button, i) {
+                button.addEventListener('click', function () {
+                    month = shift(month, i ? 1 : -1);
+                    draw();
+                    if (button.disabled) turns[1 - i].focus();
+                });
+            });
+            dates.addEventListener('click', function (event) {
+                const button = event.target.closest('button');
+                if (button) location.href = calendar.dataset.go + button.dataset.date;
+            });
+            // 화살표는 대화가 있는 가까운 날로 옮긴다. 다른 달이면 그 달을 펼친다
+            dates.addEventListener('keydown', function (event) {
+                const step = {ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7}[event.key], now = event.target.dataset.date;
+                if (!step || !now) return;
+                event.preventDefault();
+                const goal = shift(now, step);
+                const next = step < 0 ? talked.filter(function (d) { return d <= goal; }).pop() : talked.find(function (d) { return d >= goal; });
+                if (!next) return;
+                month = next.slice(0, 7);
+                draw(next);
+            });
+            calendar.addEventListener('click', function (event) { if (event.target === calendar) calendar.close(); });
         })();
         // 이름 찾기. 방을 눌러도 찾던 말이 남아 있게 한다
         (function () {

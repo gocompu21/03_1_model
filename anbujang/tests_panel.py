@@ -15,6 +15,7 @@ from django.utils.html import strip_tags
 
 from . import pretty, usage
 from .models import Message, Photo, Room, Setting
+from .rooms import rename
 
 PANEL = "/dashboard/anbujang/"
 PAGES = ["", "log/", "settings/", "settings/usage/", "settings/names/", "settings/rules/", "settings/memory/",
@@ -108,7 +109,11 @@ class PanelPageTests(TestCase):
         self.assertEqual(len(r.context["page"]), 20)
         self.assertContains(r, "status=all&amp;page=3")
         url = f"{PANEL}room/{self.room.pk}/"
-        for query, size in (("", 30), ("?page=3", 10), ("?show=answered", 30), ("?show=answered&page=2", 5)):
+        pks = list(Message.objects.order_by("pk").values_list("pk", flat=True))
+        for query, size in (
+            ("", 30), (f"?before={pks[10]}", 10), (f"?after={pks[9]}", 30), (f"?after={pks[-1]}", 0), (f"?day={timezone.localdate()}", 30),
+            ("?show=answered", 30), (f"?show=answered&before={pks[10]}", 5), ("?day=zzz", 30), ("?day=0001-01-01", 30), ("?day=9999-12-31", 30),
+        ):
             with CaptureQueriesContext(connection) as queries:
                 self.assertEqual(len(self.client.get(url + query).context["talks"]), size)
             self.assertLess(len(queries), 25)
@@ -120,7 +125,7 @@ class PanelPageTests(TestCase):
             self.add(f"글{i}")
         url = f"{PANEL}room/{self.room.pk}/"
         self.assertContains(self.client.get(url), '<p class="more" data-older')
-        last = self.client.get(url + "?page=2")
+        last = self.client.get(url + f"?before={self.client.get(url).context['talks'][0].pk}")
         self.assertNotContains(last, '<p class="more" data-older')
         self.assertContains(last, f'data-row="{m.pk}"')
 
@@ -209,7 +214,7 @@ class PanelPageTests(TestCase):
         texts = [row["m"].text for row in r.context["rows"]]
         self.assertEqual((texts[0], texts[-1], len(texts)), ("글25", "글54", 30))
         self.assertContains(r, "이 방에는 아무 글도 보내지 않고")
-        texts = [row["m"].text for row in self.client.get(url + "?page=2").context["rows"]]
+        texts = [row["m"].text for row in self.client.get(url + f"?before={r.context['talks'][0].pk}").context["rows"]]
         self.assertEqual(texts, [f"글{i}" for i in range(25)])
         self.assertEqual(self.client.get(url + "?show=answered").context["rows"], [])
 
@@ -230,6 +235,17 @@ class PanelPageTests(TestCase):
         self.assertEqual(self.chat(self.group), two + [("left", "솔숲지기 ", True)] + rest)  # 대표님 방이 없으면 왼쪽
         Setting.objects.update_or_create(pk=1, defaults={"owner_room": self.room})
         self.assertEqual(self.chat(self.group), two + [("right", "솔숲지기 ", True)] + rest)
+
+    def test_owner_is_known_by_old_names(self):
+        """대표님이 카톡 이름을 바꾸셔도 옛 이름으로 쓰신 글은 오른쪽에 남는다."""
+        Setting.objects.update_or_create(pk=1, defaults={"owner_room": self.room})
+        self.group.old_names.create(name="한울", until=timezone.now())  # 다른 방의 옛 이름은 상관없다
+        for name in ("솔숲지기", "나루", "한울"):
+            self.add("글", "logged", room=self.group, sender=name)
+        rename(self.room, "새 이름", timezone.now())
+        self.room.save()
+        self.add("글", "logged", room=self.group, sender="새 이름")
+        self.assertEqual([side for side, *_ in self.chat(self.group)], ["right", "left", "left", "right"])
 
     def move(self, m, **minutes):
         now = timezone.now()
@@ -253,9 +269,74 @@ class PanelPageTests(TestCase):
         want = [got[t].sent_at for t in order[:3]] + [got[t].received_at for t in order[3:]]
         self.assertEqual([row["at"] for row in rows], want)
         self.assertEqual(self.found("?status=all"), order[::-1])
-        with patch("anbujang.panel.ROOM_TALKS", 2):  # 쪽도 같은 차례로 나뉜다
-            pages = [self.client.get(PANEL + f"room/{self.group.pk}/?show=all&page={n}").context["rows"] for n in (3, 2, 1)]
-        self.assertEqual([row["m"].text for page in pages for row in page], order)
+        with patch("anbujang.panel.ROOM_TALKS", 2):  # 이어 가져올 때도 같은 차례
+            self.assertEqual(self.walk(self.group, "before"), order)
+            self.assertEqual(self.walk(self.group, "after", f"?after={first.pk}"), order[1:])
+
+    def walk(self, room, side, query="", each=lambda: None):
+        """한쪽 끝까지 이어 가져온 글. each: 한 번 가져올 때마다 할 일"""
+        got, more = [], {"before": "older", "after": "newer"}[side]
+        while True:
+            page = self.client.get(PANEL + f"room/{room.pk}/{query}").context
+            texts = [m.text for m in page["talks"]]
+            got = texts + got if side == "before" else got + texts
+            if not page[more]:
+                return got
+            query = f"?{side}={page['talks'][0 if side == 'before' else -1].pk}"
+            each()
+
+    def days_ago(self, text, days, **kw):
+        """한국 시각으로 며칠 전 낮 12시의 글"""
+        noon = timezone.localtime().replace(hour=12, minute=0, second=0, microsecond=0) - timedelta(days=days)
+        m = self.add(text, **kw)
+        Message.objects.filter(pk=m.pk).update(sent_at=noon, received_at=noon)
+        return m
+
+    def test_day_opens_there_and_goes_both_ways_without_a_gap(self):
+        """고른 날 둘레만 읽고, 보는 도중 새 글이 와도 빠지거나 겹치지 않는다."""
+        for i in range(90):
+            self.days_ago(f"글{i}", 100 - i // 5, status="logged")
+        day = (timezone.localdate() - timedelta(days=92)).isoformat()
+        r = self.client.get(PANEL + f"room/{self.room.pk}/?day={day}")
+        self.assertEqual([m.text for m in r.context["talks"]], [f"글{i}" for i in range(40, 70)])
+        self.assertContains(r, f'data-start="{day}"')
+        new = iter(range(90, 200))
+        down = self.walk(self.room, "after", f"?day={day}", each=lambda: self.add(f"글{next(new)}", "logged"))
+        up = self.walk(self.room, "before", f"?before={r.context['talks'][0].pk}", each=lambda: self.add(f"글{next(new)}", "logged"))
+        self.assertEqual(up + down, [f"글{i}" for i in range(len(up + down))])
+        self.assertGreater(len(up + down), 90)
+        empty = (timezone.localdate() - timedelta(days=200)).isoformat()  # 글이 없는 날이면 그 뒤 첫 글부터
+        self.assertEqual(self.client.get(PANEL + f"room/{self.room.pk}/?day={empty}").context["talks"][0].text, "글0")
+        for query in ("before=0", "after=x", "before=", "after=" + "9" * 40, "before=%00"):
+            self.assertEqual(self.client.get(PANEL + f"room/{self.room.pk}/?{query}").status_code, 404, query)
+
+    def test_days_with_talk(self):
+        url = f"{PANEL}room/{self.room.pk}/days/"
+        today = timezone.localdate()
+        self.assertEqual(self.client.get(url).json(), {"days": [], "today": today.isoformat()})
+        for text, moment in (("밤 11시 59분", datetime(2026, 11, 3, 14, 59)), ("자정", datetime(2026, 11, 3, 15, 0))):  # UTC
+            m = self.add(text, "logged")
+            Message.objects.filter(pk=m.pk).update(sent_at=moment.replace(tzinfo=dt_timezone.utc), received_at=timezone.now())
+        self.days_ago("답한 글", 3)
+        self.days_ago("다른 방", 5, room=self.group)
+        answered = (today - timedelta(days=3)).isoformat()
+        self.assertEqual(self.client.get(url).json()["days"], ["2026-11-03", "2026-11-04", answered])
+        self.assertEqual(self.client.get(url + "?show=answered").json()["days"], [answered])
+        self.assertEqual(self.client.get(PANEL + f"room/{self.room.pk}/?day=2026-11-04").context["talks"][0].text, "자정")
+        self.assertEqual(self.client.get(f"{PANEL}room/999/days/").status_code, 404)
+        for c in (Client(), self.plain):
+            r = c.get(url)
+            self.assertEqual(r.status_code, 302)
+            self.assertIn("login", r.url)
+
+    def test_name_and_tail_come_back_each_minute(self):
+        """같은 사람이 이어 써도 분이 바뀌면 이름·꼬리가 다시 나오고, 시각은 그 분의 마지막 글에만."""
+        start = timezone.now().replace(second=0, microsecond=0) - timedelta(hours=1)
+        for seconds in (5, 50, 65, 130):
+            m = self.add(f"{seconds}", "logged", room=self.group)
+            Message.objects.filter(pk=m.pk).update(sent_at=start + timedelta(seconds=seconds))
+        rows = self.client.get(PANEL + f"room/{self.group.pk}/").context["rows"]
+        self.assertEqual([(row["first"], row["clock"]) for row in rows], [(True, False), (False, True), (True, True), (True, True)])
 
     def test_reply_stands_when_it_was_made(self):
         late = self.add("늦게 온 물음", reply="답", room=self.group)
