@@ -154,8 +154,8 @@ class PanelPageTests(TestCase):
 
     def test_quota_is_the_same_number_as_the_limit(self):
         """화면의 수와 서버가 상한을 보는 수가 갈라지지 않는다."""
-        with patch("anbujang.usage.used_today") as used:
-            used.return_value.count.return_value = 42
+        with patch("anbujang.usage.count_today") as used:
+            used.return_value = 42
             self.assertEqual(self.quota()["used"], 42)
 
     def test_room_list_has_everything(self):

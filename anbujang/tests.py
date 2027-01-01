@@ -336,7 +336,7 @@ class MessagesApiTests(TestCase):
         self.assertError(self.client.get(url, headers={"X-Anbujang-Key": "wrong"}), 401, "unauthorized")
         r = self.client.get(url, headers={"X-Anbujang-Key": KEY})
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.json(), {"ok": True, "notify_room": None, "rooms": [
+        self.assertEqual(r.json(), {"ok": True, "notify_room": None, "digest_at": None, "rooms": [
             {"name": FRIEND, "is_group": False, "enabled": True, "log_only": False},
             {"name": "모임방", "is_group": True, "enabled": False, "log_only": False},
         ]})
