@@ -50,6 +50,8 @@
         {% if room %}
         <h2>{{ room.name }}</h2>
         <p class="sub">{% if room.is_group %}단톡방{% else %}1:1{% endif %}{% if room.pk == owner_room.pk and not room.is_group %}, 대표님 방{% endif %}{% if room.last_seen_at %}, 마지막 알림 {{ room.last_seen_at|date:"n월 j일 H:i" }}{% endif %}{% if room.deleted_at %} (숨긴 방){% endif %}</p>
+        {% for old in room.old_names.all|slice:":5" %}<p class="sub">{{ old.until|date:"Y년 n월 j일 H:i" }}까지의 이름: {{ old.name }}</p>{% endfor %}
+        {% if room.is_new and room.phone_id and room.twins %}<p class="sub"><strong>이름이 같은 방이 또 있습니다.</strong> 폰을 바꾸셨거나 카톡을 다시 까신 뒤라면 <a href="{% url 'anbujang_panel:settings' 'moved' %}">옛 방에 이어 주세요</a>. 아니면 이름만 같은 다른 방입니다.</p>{% endif %}
 
         <div class="switch">
             <strong class="dot {{ mode }}">{% if room.deleted_at %}숨긴 방, 꺼짐{% elif mode == 'answer' %}답하기{% elif mode == 'log' %}기록만{% elif room.is_new %}새로 발견됨, 꺼짐{% else %}꺼짐{% endif %}</strong>
@@ -109,7 +111,7 @@
         <form method="post" action="{% url 'anbujang_panel:edit_room' room.pk %}" class="room-form" data-mode="{{ mode }}" data-kind="{{ room.is_group|yesno:'1,0' }}">
             {% csrf_token %}
             {% include "anbujang/_room_fields.html" with key=room.pk %}
-            <p class="hint">이름을 바꿔도 대화 기록은 이 방에 그대로 이어집니다. 종류를 바꾸면 그 전에 나눈 대화는 답할 때 참고하지 않습니다.</p>
+            <p class="hint">이름을 바꿔도 대화 기록은 이 방에 그대로 이어집니다. 종류를 바꾸면 그 전에 나눈 대화는 답할 때 참고하지 않습니다.{% if room.phone_id %} 카톡에서 방 이름이 바뀌면 저절로 따라 바뀝니다. 여기서 다르게 적으셔도 다음 글이 오면 카톡의 이름으로 돌아갑니다.{% endif %}</p>
             <div class="dialog-buttons">
                 <button type="button" class="b" data-close>취소</button>
                 <button type="submit" class="b main">저장</button>

@@ -23,7 +23,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
-from . import gemini, library, memory, photos, pretty, usage, views
+from . import gemini, library, memory, photos, pretty, rooms as known_rooms, usage, views
 from .models import LINK_DAYS, Memory, Message, Outbound, Photo, Room, Setting, Summary
 
 PAGE_SIZE = 20
@@ -46,6 +46,7 @@ SETTING_PARTS = {
     "rules": "지금 규칙",
     "memory": "기억하는 것",
     "sent": "대표님 지시로 보낸 글",
+    "moved": "옛 방에 잇기",
 }
 HELP_PARTS = {
     "call": "부르는 법",
@@ -328,6 +329,9 @@ def settings_page(request, part=None):
         frame["sent_rows"] = Paginator(
             Outbound.objects.exclude(confirmed_at=None), PAGE_SIZE
         ).get_page(request.GET.get("page"))
+    if part == "moved":
+        moved = known_rooms.moved()
+        frame.update(moved=moved, old_rooms=known_rooms.old_rooms(), same_rooms=_same_rooms(moved, setting))
     if part == "usage":
         frame.update(
             limit_reply=views.LIMIT_REPLY,
@@ -543,7 +547,8 @@ def edit_room(request, pk):
     data = _room_data(request, room)
     if data is None:
         return _back(request, "room", pk)
-    other = Room.objects.exclude(pk=room.pk).named(data["name"], data["is_group"])
+    same = room.name.strip() == data["name"] and room.is_group == data["is_group"]
+    other = None if same else Room.objects.exclude(pk=room.pk).named(data["name"], data["is_group"])
     if other:
         messages.error(
             request,
@@ -555,13 +560,40 @@ def edit_room(request, pk):
         room.context_from = timezone.now()
         Summary.objects.filter(room=room).delete()
     if room.name.strip() != data["name"]:  # 이름을 안 고쳤으면 폰이 알려 온 그대로 둔다
-        room.name = data["name"]
+        known_rooms.rename(room, data["name"], timezone.now())
     room.is_group = data["is_group"]
     room.is_new = False
     room.mode = data["mode"]
     room.save()
     messages.success(request, f"'{room.name}' 방을 고쳤습니다.")
     return _back(request, "room", pk)
+
+
+def _same_rooms(moved, setting):
+    """한꺼번에 이을 수 있는 짝. 이름이 같은 방이 하나뿐일 때만이고, 대표님 방은 따로 확인을 받는다."""
+    return [(new, old[0]) for new, old in moved if len(old) == 1 and not setting.is_owner(old[0]) and not old[0].is_new]
+
+
+@login_required
+@staff_member_required
+@require_POST
+def join_room(request):
+    """새로 발견된 방의 번호를 전에 쓰던 방에 넘긴다. 화면에서 보고 누른 짝만 잇는다."""
+    pairs = []
+    for value in request.POST.getlist("pair")[:views.MAX_AUTO_ROOMS]:
+        new, _, old = value.partition("-")
+        if new.isdecimal() and old.isdecimal():
+            pairs.append((int(new), int(old)))
+    if not pairs and request.POST.get("new", "").isdecimal() and request.POST.get("old", "").isdecimal():
+        pairs = [(int(request.POST["new"]), int(request.POST["old"]))]
+    joined = [room for room in (known_rooms.join(*pair) for pair in pairs) if room]
+    if joined:
+        names = ", ".join(f"'{room.name}'" for room in joined[:5])
+        more = f" 등 {len(joined)}개" if len(joined) > 5 else ""
+        messages.success(request, f"{names}{more} 방을 이었습니다. 상태와 지난 대화가 그대로 이어집니다.")
+    if len(joined) < max(len(pairs), 1):
+        messages.error(request, "잇지 않은 방이 있습니다. 종류가 같은 옛 방을 골라 다시 눌러 주세요.")
+    return redirect("anbujang_panel:settings", "moved")
 
 
 @login_required

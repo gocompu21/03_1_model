@@ -23,6 +23,7 @@ urlpatterns = [
     path("rooms/<int:pk>/summary/delete/", panel.delete_summary, name="delete_summary"),
     path("photos/<int:pk>/small/", panel.photo_small, name="photo_small"),
     path("rooms/add/", panel.add_room, name="add_room"),
+    path("rooms/join/", panel.join_room, name="join_room"),
     path("rooms/<int:pk>/", panel.switch_room, name="switch_room"),
     path("rooms/<int:pk>/edit/", panel.edit_room, name="edit_room"),
     path("rooms/<int:pk>/delete/", panel.delete_room, name="delete_room"),

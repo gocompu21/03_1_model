@@ -61,10 +61,12 @@ class ActiveRooms(models.QuerySet):
 
         폰 앱은 알림에 적힌 이름 그대로 비교하므로 저장된 이름은 다듬지 않는다.
         """
+        return min(self.all_named(name, is_group), key=lambda room: (room.name != name, room.pk), default=None)
+
+    def all_named(self, name, is_group):
         plain = name.strip()
-        rows = self.filter(is_group=is_group, name__contains=plain)
-        same = [room for room in rows if room.name.strip() == plain]
-        return min(same, key=lambda room: (room.name != name, room.pk), default=None)
+        rows = self.filter(is_group=is_group, name__contains=plain).order_by("pk")
+        return [room for room in rows if room.name.strip() == plain]
 
 
 class Room(models.Model):
@@ -81,6 +83,9 @@ class Room(models.Model):
     reply_allowed = models.BooleanField("답장 허용", default=False)
     # 글을 저장만 하고 답도 안내도 하지 않는다. 답장 허용과 함께 켤 수 없다
     log_only = models.BooleanField("기록만", default=False)
+    # 폰 앱이 카톡 알림에서 얻어 해시한 값(rooms.py). 이름이 바뀌어도 그대로라 이것으로 먼저 찾는다
+    phone_id = models.CharField("방 번호", max_length=64, null=True, blank=True, unique=True, editable=False)
+    name_at = models.DateTimeField("이름을 안 글의 시각", null=True, blank=True, editable=False)
     created_at = models.DateTimeField("만든 시각", auto_now_add=True)
     deleted_at = models.DateTimeField("숨긴 시각", null=True, blank=True)
     is_new = models.BooleanField("새로 발견", default=False)
@@ -97,8 +102,9 @@ class Room(models.Model):
         verbose_name_plural = "방"
         ordering = ["name"]
         constraints = [
+            # 번호가 있는 방끼리는 이름이 같을 수 있다
             models.UniqueConstraint(
-                fields=["name", "is_group"], name="anbujang_room_unique"
+                fields=["name", "is_group"], condition=Q(phone_id=None), name="anbujang_room_unique"
             ),
             models.CheckConstraint(
                 condition=~Q(reply_allowed=True, log_only=True), name="anbujang_room_one_mode"
@@ -116,6 +122,23 @@ class Room(models.Model):
     @mode.setter
     def mode(self, value):
         self.reply_allowed, self.log_only = value == "answer", value == "log"
+
+    def twins(self):
+        """이름과 종류가 같은 다른 방들(숨긴 방도)."""
+        return [room for room in Room.objects.all_named(self.name, self.is_group) if room.pk != self.pk]
+
+
+class RoomName(models.Model):
+    """방의 옛 이름. 이름이 바뀔 때마다 한 줄씩 남는다."""
+
+    room = models.ForeignKey(Room, on_delete=models.CASCADE, related_name="old_names", verbose_name="방")
+    name = models.CharField("옛 이름", max_length=100)
+    until = models.DateTimeField("바뀐 때")
+
+    class Meta:
+        verbose_name = "방의 옛 이름"
+        verbose_name_plural = "방의 옛 이름"
+        ordering = ["-until", "-pk"]
 
 
 def photo_storage():

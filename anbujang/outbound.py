@@ -144,7 +144,11 @@ def order(message, args, has_photo=False, draft=None, turns=()):
         status=Status.DRAFT if len(found) == 1 else Status.CHOOSING,
     )
     if new.status == Status.CHOOSING:
-        lines = "\n".join(f"{n}. {_label(r)}" for n, r in enumerate(found, 1))
+        labels = [_label(r) for r in found]
+        lines = "\n".join(
+            f"{n}. {label}" + (f" (마지막 알림 {memory.when(r.last_seen_at)})" if labels.count(label) > 1 and r.last_seen_at else "")
+            for n, (r, label) in enumerate(zip(found, labels), 1)
+        )
         return f"어느 방에 보낼까요? 번호로 말씀해 주세요.\n\n{lines}"
     return show(new, [note, NO_PHOTO if has_photo else ""])
 
@@ -188,6 +192,7 @@ def payload(row):
         return None
     return {
         "id": row.key, "room": row.target_name, "is_group": row.target.is_group, "text": row.text,
+        **({"room_id": row.target.phone_id} if row.target.phone_id else {}),
         "expires_at": int(until.timestamp() * 1000),
     }
 

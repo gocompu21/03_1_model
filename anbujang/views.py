@@ -27,7 +27,7 @@ from django.utils.crypto import constant_time_compare
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 
-from . import gemini, library, memory, outbound, photos, pictures, quiz, router, usage
+from . import gemini, library, memory, outbound, photos, pictures, quiz, rooms as known_rooms, router, usage
 from .models import Memory, Message, Outbound, Photo, PhotoLink, QuizState, Room, Setting
 
 try:
@@ -119,10 +119,10 @@ def rooms_seen(request):
         if not isinstance(item, dict) or type(item.get("is_group")) is not bool:
             raise ApiError(400, "invalid_rooms")
         try:
-            seen.append((_string(item, "name", MAX_NAME_LENGTH), item["is_group"]))
+            seen.append((_string(item, "name", MAX_NAME_LENGTH), item["is_group"], _room_id(item), _seen_at(item)))
         except ApiError:
             continue  # 이름 하나가 너무 길다고 나머지 방까지 버리지 않는다
-    added = _remember(dict.fromkeys(seen)) if seen else []
+    added = _remember(seen) if seen else []
     return {**_room_list(), "added": [_room_key(room) for room in added]}
 
 
@@ -137,15 +137,22 @@ def _remember(seen):
         Setting.load()
         Setting.objects.select_for_update().get(pk=1)
         now = timezone.now()
-        seen = {(name.strip(), is_group): name for name, is_group in seen}
-        known = {}
-        for pk, name, is_group in Room.objects.values_list("pk", "name", "is_group"):
-            known.setdefault((name.strip(), is_group), []).append(pk)
-        Room.objects.filter(pk__in=[pk for k in seen for pk in known.get(k, [])]).update(
-            last_seen_at=now
-        )
+        known, new = {}, {}
+        for name, is_group, phone_id, at in sorted(seen, key=lambda item: item[3] or now):
+            try:
+                room = known_rooms.find(name, is_group, phone_id, at)
+            except known_rooms.Unclear:
+                continue
+            if room:
+                # 번호가 없는 방은 앱이 이름을 글자 그대로 비교하므로 온 그대로 둔다
+                known[room.pk] = room.name if phone_id else name
+            elif phone_id:
+                new[phone_id] = (name, is_group, phone_id, at)
+            else:
+                new.setdefault((name.strip(), is_group), (name, is_group, None, None))
+        Room.objects.filter(pk__in=known).update(last_seen_at=now)
         room_left = MAX_AUTO_ROOMS - Room.objects.filter(auto_added=True).count()
-        for pk, name in [(known[k][0], name) for k, name in seen.items() if len(known.get(k, [])) == 1]:
+        for pk, name in known.items():
             if room_left <= 0:
                 break
             room_left -= Room.objects.hidden().filter(
@@ -153,29 +160,34 @@ def _remember(seen):
             ).update(
                 name=name, deleted_at=None, reply_allowed=False, log_only=False, is_new=True, auto_added=True, created_at=now
             )
-        new = [(name, k[1]) for k, name in seen.items() if k not in known][: max(room_left, 0)]
         Room.objects.bulk_create(
             [
                 Room(
                     name=name,
                     is_group=is_group,
+                    phone_id=phone_id,
+                    name_at=min(at, now) if phone_id and at else None,
                     reply_allowed=False,
                     is_new=True,
                     auto_added=True,
                     last_seen_at=now,
                 )
-                for name, is_group in new
+                for name, is_group, phone_id, at in list(new.values())[: max(room_left, 0)]
             ],
             ignore_conflicts=True,
         )
         fresh = Room.objects.active().filter(
             is_new=True, auto_added=True, created_at__gt=now - NEW_ROOM_FOR
         ).order_by("pk")
-        return [room for room in fresh if (room.name.strip(), room.is_group) in seen]
+        names = {(name.strip(), is_group) for name, is_group, phone_id, _ in new.values() if not phone_id}
+        return [
+            room for room in fresh
+            if room.pk in known or room.phone_id in new or (not room.phone_id and (room.name.strip(), room.is_group) in names)
+        ]
 
 
 def _room_key(room):
-    return {"name": room.name, "is_group": room.is_group}
+    return {"name": room.name, "is_group": room.is_group, **({"room_id": room.phone_id} if room.phone_id else {})}
 
 
 def _room_list():
@@ -236,9 +248,12 @@ def log(request):
             continue  # 무엇이라 돌려줄 이름이 없다
         try:
             data = _message_fields(item, MAX_LOG_TEXT)
-            key = (data["room"], data["is_group"], data["sender"])
-            room = rooms_known.get(key) or _allowed_room(data, to_log=True)
-            rooms_known[key] = room
+            key = (data["room"], data["is_group"], data["sender"], data["room_id"])
+            # 이름이 바뀌기 전과 뒤의 글이 섞여 온다. 같은 이름의 더 나중 글이면 그때까지 그 이름이었다
+            room, until = rooms_known.get(key, (None, None))
+            if room is None or (data["room_id"] and data["sent_at"] > until):
+                room = _allowed_room(data, to_log=True)
+                rooms_known[key] = room, data["sent_at"]
         except ApiError:
             rejected.append(client_id)
             continue
@@ -344,7 +359,27 @@ def _message_fields(data, max_text):
     if type(data.get("is_group")) is not bool:
         raise ApiError(400, "invalid_is_group")
     clean["is_group"] = data["is_group"]
+    clean["room_id"] = _room_id(data)
     return clean
+
+
+def _room_id(data):
+    """앱이 알림에서 얻은 방 번호(rooms.py). 옛 앱은 보내지 않는다."""
+    value = data.get("room_id")
+    if value is None:
+        return None
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value):
+        raise ApiError(400, "invalid_room_id")
+    return value
+
+
+def _seen_at(item):
+    """그 방 이름이 적힌 글의 시각. 없거나 이상하면 이름을 고치지 않는다."""
+    value = item.get("seen_at")
+    try:
+        return datetime.fromtimestamp(value / 1000, tz=dt_timezone.utc) if type(value) is int else None
+    except (ValueError, OverflowError, OSError):
+        return None
 
 
 def _image(value):
@@ -389,7 +424,10 @@ def _allowed_room(data, to_log=False):
     """
     room = None
     if data["is_group"] or data["sender"].strip() == data["room"].strip():
-        room = Room.objects.named(data["room"], data["is_group"])
+        try:
+            room = known_rooms.find(data["room"], data["is_group"], data["room_id"], data["sent_at"])
+        except known_rooms.Unclear:
+            pass
     if room is None or room.deleted_at or not (room.reply_allowed or (to_log and room.log_only)):
         raise ApiError(403, "room_not_allowed")
     return room
