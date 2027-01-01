@@ -640,9 +640,9 @@
                 <i class="fas fa-user-slash"></i>
                 <h3>회원 관리</h3>
             </a>
-            <a href="{% url 'anbujang_panel:index' %}" class="menu-card">
-                <i class="fas fa-comment-dots"></i>
-                <h3>안부장 카톡</h3>
+            <a href="{% url 'anbujang_panel:index' %}" class="menu-card" style="background: #dc3545; border-color: #dc3545;">
+                <i class="fas fa-comment-dots" style="color: white;"></i>
+                <h3 style="color: white;">안부장 카톡</h3>
             </a>
             <a href="{% url 'dashboard:settings' %}" class="menu-card" style="border-color: #ffc107;">
                 <i class="fas fa-cogs" style="color: #ffc107;"></i>
@@ -787,8 +787,8 @@
             <a href="{% url 'accounts:member_list' %}" class="slide-menu-item">
                 <i class="fas fa-user-slash"></i> 회원 관리
             </a>
-            <a href="{% url 'anbujang_panel:index' %}" class="slide-menu-item">
-                <i class="fas fa-comment-dots"></i> 안부장 카톡
+            <a href="{% url 'anbujang_panel:index' %}" class="slide-menu-item" style="background: #dc3545; color: white;">
+                <i class="fas fa-comment-dots" style="color: white;"></i> 안부장 카톡
             </a>
             <a href="{% url 'dashboard:settings' %}" class="slide-menu-item highlight">
                 <i class="fas fa-cogs"></i> 환경설정
