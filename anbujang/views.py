@@ -2,6 +2,7 @@
 
 POST /api/anbujang/messages/  카톡 글을 받아 답을 돌려준다
 POST /api/anbujang/log/       답할 것이 아닌 글을 묶어 받아 저장만 한다
+POST /api/anbujang/photos/    그 글의 사진을 받아 저장만 한다
 GET  /api/anbujang/rooms/     방 목록을 준다
 POST /api/anbujang/rooms/seen/  알림이 온 방을 알려 온다(꺼진 채로 등록)
 
@@ -26,7 +27,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 
 from . import gemini, library, memory, photos, pictures, quiz, router, usage
-from .models import Memory, Message, PhotoLink, QuizState, Room, Setting
+from .models import Memory, Message, Photo, PhotoLink, QuizState, Room, Setting
 
 try:
     import resource
@@ -46,6 +47,7 @@ MAX_LOG = 50  # 한 번에 저장하는 글
 MAX_LOG_TEXT = 10000
 RATE_LIMIT = 10  # 방마다 1분에 받는 건수
 RATE_WINDOW = timedelta(minutes=1)
+PHOTO_RATE_LIMIT = 30  # 방마다 1분에 새로 받는 사진. 하루 상한과 따로 센다
 MAX_RUNNING = 2  # 워커 3개 중 하나는 늘 사이트 몫으로 남긴다
 STALE_AFTER = timedelta(seconds=60)  # 이보다 오래된 '만드는 중'은 끊긴 것으로 본다
 MAX_ATTEMPTS = 3  # 실패한 글 하나를 다시 물어보는 횟수
@@ -190,9 +192,17 @@ def messages(request):
     data = _parse(request)
     room = _allowed_room(data)
     jpeg = _photo_bytes(data["image"])
+    photo = None
+    if jpeg:
+        # 답하기 전에 남긴다. 상한에 걸리거나 부른 글이 아니어도, 저장하지 못해도 할 일은 이어 간다
+        try:
+            photo = photos.store(room, data["image"]["client_id"], jpeg, data)
+        except Exception as e:
+            logger.error("anbujang: 사진 저장 실패 (%s)", type(e).__name__)
     message, needs_answer = _receive(room, data)
+    photos.link(room, [message.client_id], photo)
     if needs_answer:
-        _answer(message, data["image"], jpeg)
+        _answer(message, jpeg)
         memory.summarize_later(message)
     if message.is_silent:
         return {"reply": "", "skip": True, "message_id": message.pk}
@@ -233,7 +243,34 @@ def log(request):
     known = set(Message.objects.filter(client_id__in=rows).values_list("client_id", flat=True))
     new = [row for client_id, row in rows.items() if client_id not in known]
     Message.objects.bulk_create(new, ignore_conflicts=True)
+    for room in {row.room_id: row.room for row in new}.values():
+        photos.link(room, [row.client_id for row in new if row.room_id == room.pk])
     return {"saved": len(new), "rejected": list(dict.fromkeys(rejected))}
+
+
+@api("POST")
+def save_photo(request):
+    """답하기·기록만인 방의 사진을 저장만 한다. 제미나이를 부르지 않고 하루 상한에도 세지 않는다.
+
+    client_id 는 사진이 딸린 글의 것이다. 글이 먼저 왔든 나중에 오든 이어진다.
+    """
+    raw = _json_body(request, MAX_BODY_BYTES)
+    data = _message_fields({**raw, "text": "사진"}, MAX_TEXT_LENGTH)
+    image = _image(raw.get("image"))
+    if image is None:
+        raise ApiError(400, "invalid_image")
+    room = _allowed_room(data, to_log=True)
+    photo = Photo.objects.exclude(file="").filter(room=room, client_id=image["client_id"]).first()
+    if photo is None:
+        recent = Photo.objects.filter(room=room, created_at__gt=timezone.now() - RATE_WINDOW)
+        if recent.count() >= PHOTO_RATE_LIMIT:
+            raise ApiError(429, "rate_limited")
+        try:
+            photo = photos.store(room, image["client_id"], _photo_bytes(image), data)
+        except photos.NoSpace:
+            raise ApiError(507, "storage_full") from None
+    photos.link(room, [data["client_id"]], photo)
+    return {"photo_id": photo.pk}
 
 
 def _check_key(request):
@@ -432,15 +469,12 @@ def _faults():
     return resource.getrusage(resource.RUSAGE_SELF).ru_majflt if resource else 0
 
 
-def _answer(message, image=None, jpeg=None):
+def _answer(message, jpeg=None):
     """답을 만들어 저장한다. 어디서 틀어지든 '실패'로 적어 바로 다시 물을 수 있게 한다."""
     message.model_name = settings.ANBUJANG_MODEL
     message.timings = {}  # 다시 시도한 글이면 앞의 것은 버린다
     started, faults = time.monotonic(), _faults()
     try:
-        if jpeg:
-            message.photo = photos.store(message.room, image["client_id"], jpeg)
-            message.save(update_fields=["photo"])
         extra = _make_reply(message, jpeg, started)
         message.status = Message.Status.DONE
     except NotCalled as e:

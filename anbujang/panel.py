@@ -12,7 +12,7 @@ from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Count, Exists, OuterRef, Q, Sum
 from django.http import FileResponse, Http404, HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -21,10 +21,11 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
-from . import gemini, library, memory, usage, views
+from . import gemini, library, memory, photos, usage, views
 from .models import LINK_DAYS, Memory, Message, Photo, Room, Setting, Summary
 
 PAGE_SIZE = 20
+PHOTO_PAGE_SIZE = 24
 NEARLY_FULL = 80  # 하루 상한의 몇 %부터 얼마 안 남았다고 알릴지
 # 방을 열면 보이는 최근 대화: 답한 글, 모든 글, 기록만 하는 방의 글(시간 차례로 읽는다)
 ROOM_TALKS, ROOM_TALKS_ALL, ROOM_TALKS_READ = 10, 30, 50
@@ -256,6 +257,7 @@ def settings_page(request, part=None):
     if part == "usage":
         frame.update(
             limit_reply=views.LIMIT_REPLY,
+            **_photo_space(),
             periods=[
                 ("오늘", usage.summary(usage.today_start())),
                 ("이번 달", usage.summary(usage.month_start())),
@@ -315,13 +317,49 @@ def help_page(request, part=None):
 @staff_member_required
 @never_cache
 def photo(request, pk):
+    row = get_object_or_404(Photo.objects.exclude(file=""), pk=pk)
+    when = timezone.localtime(row.sent_at or row.created_at)
     try:
         return FileResponse(
-            get_object_or_404(Photo.objects.exclude(file=""), pk=pk).file.open("rb"),
+            row.file.open("rb"),
             content_type="image/jpeg",
+            as_attachment=request.GET.get("download") == "1",
+            filename=f"카톡사진_{when:%Y%m%d_%H%M}_{row.pk}.jpg",
         )
     except FileNotFoundError:
         raise Http404 from None
+
+
+@login_required
+@staff_member_required
+@never_cache
+def photo_small(request, pk):
+    row = get_object_or_404(Photo.objects.exclude(file=""), pk=pk)
+    try:
+        return FileResponse(open(photos.small(row), "rb"), content_type="image/jpeg")
+    except OSError:
+        raise Http404 from None
+
+
+@login_required
+@staff_member_required
+@never_cache
+def photo_list(request):
+    rows = Photo.objects.exclude(file="").select_related("room").order_by("-created_at", "-pk")
+    return render(request, "anbujang/photo_list.html", {
+        "page": Paginator(rows, PHOTO_PAGE_SIZE).get_page(request.GET.get("page")),
+        **_photo_space(),
+    })
+
+
+def _photo_space():
+    free, percent = photos.disk()
+    return {
+        "photo_total": Photo.objects.exclude(file="").aggregate(n=Count("pk"), size=Sum("size", default=0)),
+        "disk_free": free,
+        "disk_percent": percent,
+        "disk_low": free < photos.MIN_FREE,
+    }
 
 
 @login_required

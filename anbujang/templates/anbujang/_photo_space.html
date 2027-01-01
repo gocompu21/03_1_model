@@ -1,0 +1,2 @@
+<p>받은 사진 <strong>{{ photo_total.n }}장</strong>, {{ photo_total.size|filesizeformat }} · 서버 디스크 여유 <strong>{{ disk_free|filesizeformat }}</strong> ({{ disk_percent }}% 사용)</p>
+{% if disk_low %}<p class="warn">서버 디스크가 얼마 남지 않아 사진을 더 받지 않고 있습니다. 글은 그대로 저장합니다. 자리를 비우시면 다시 받습니다.</p>{% endif %}
