@@ -15,7 +15,7 @@ from django.db import connection, transaction
 from django.db.models import Case, F, Q, When
 from django.utils import timezone
 
-from . import gemini, memory, outbound, usage
+from . import gemini, memory, outbound, title, usage
 from .models import Digest, Message, Outbound, Room, Setting, link_token
 
 logger = logging.getLogger(__name__)
@@ -200,13 +200,14 @@ def _run(day, started):
 def _build(day, started):
     mine = Digest.objects.filter(day=day, status=Status.MAKING, started_at=started)
     try:
-        rooms = gather(day, Setting.load())
+        setting = Setting.load()
+        rooms = gather(day, setting)
         made, answer = {}, None
         if any(r["lines"] for r in rooms):
             if not mine.update(calls=F("calls") + 1):
                 return
             made, answer = gemini.digest(written(rooms), day)
-        done = compose(day, rooms, made)
+        done = compose(day, rooms, made, title.Title(title.names_of(setting.owner_room), title.TO_OWNER))
         mine.update(
             status=Status.READY if done["kakao"] else Status.EMPTY, **done,
             input_tokens=F("input_tokens") + ((answer and answer.input_tokens) or 0),
@@ -228,8 +229,7 @@ def timed(rows):
 def gather(day, setting):
     """그날 카톡에 온 글을 방마다. 넘길 글이 너무 많으면 글이 많은 방의 앞쪽 글부터 뺀다."""
     start, end = _at(day, time(0)), _at(day + timedelta(days=1), time(0))
-    owner = setting.owner_room
-    names = {" ".join(n.split()) for n in (owner.name, *owner.old_names.values_list("name", flat=True))} if owner else set()
+    called = title.Title(title.names_of(setting.owner_room), title.TO_OWNER)
     rooms = []
     for room in Room.objects.active().filter(Q(reply_allowed=True) | Q(log_only=True)):
         is_owner = setting.is_owner(room)
@@ -241,15 +241,15 @@ def gather(day, setting):
         lines, total, secret = [], 0, 0
         for m in rows.only("sender", "text", "reply", "status", "sent_at", "received_at", "photo_id"):
             total += 1
-            text = _flat(m.text, EACH)
+            text = _flat(called.call(m.text), EACH)
             if memory.hide(m.text) != m.text:
                 secret += 1
                 continue
-            sender = " ".join(m.sender.split())
-            who = "대표님" if is_owner or (room.is_group and sender in names) else _flat(sender, 30) if room.is_group else "상대"
+            sender = called.label(m.sender)
+            who = called.to if is_owner else _flat(sender, 30) if room.is_group else "상대"
             line = f"{gemini._clock(timezone.localtime(m.talk_at))} {who}: {text}" + (" (사진을 함께 보냄)" if m.photo_id else "")
             if m.reply and m.status == Message.Status.DONE:
-                line += f" (안부장이 답함: {_flat(memory.hide(m.reply), REPLY_EACH)})"
+                line += f" (안부장이 답함: {_flat(called.own(memory.hide(m.reply)), REPLY_EACH)})"
             elif m.status == Message.Status.FAILED:
                 line += " (안부장이 답하지 못함)"
             lines.append((line, _name(sender)))
@@ -283,7 +283,7 @@ def written(rooms):
     """제미나이에 넘길 글. 방 이름과 1:1 상대의 이름은 넘기지 않는다."""
     parts, number = [], 0
     for n, r in enumerate(rooms, 1):
-        kind = "대표님과 안부장의 대화" if r["is_owner"] else f"방 {n}, {'단톡방' if r['room'].is_group else '1:1'}"
+        kind = f"{title.TO_OWNER}과 안부장의 대화" if r["is_owner"] else f"방 {n}, {'단톡방' if r['room'].is_group else '1:1'}"
         lines = []
         for line, _ in r["lines"]:
             number += 1
@@ -293,7 +293,7 @@ def written(rooms):
     return "\n\n".join(parts)
 
 
-def compose(day, rooms, made):
+def compose(day, rooms, made, called=title.NOBODY):
     """제미나이가 고른 줄에 방과 이름을 붙여 카톡에 보낼 글과 전체 글을 만든다."""
     source, lines_of = {}, {n: [] for n in range(len(rooms))}
     for n, r in enumerate(rooms):
@@ -308,7 +308,7 @@ def compose(day, rooms, made):
         if not found or None in found or len({n for n, _ in found}) != 1:
             return None
         n = found[0][0]
-        text = " ".join(gemini.clean_reply(outbound.clean(item["text"])).split())
+        text = " ".join(called.call(gemini.clean_reply(outbound.clean(item["text"]))).split())
         if not text or memory.hide(text) != text:
             return None
         text = text if len(text) <= LINE else text[: LINE - 1].rstrip() + "…"
@@ -333,20 +333,20 @@ def compose(day, rooms, made):
     if not others and not left:
         return {"kakao": "", "full": "", **counts}
 
-    def title(n):
+    def room_title(n):
         return f"[{_name(rooms[n]['room'].name)}]"
 
     blocks = [[f"아침 정리, {day.month}월 {day.day}일 {gemini.WEEKDAYS[day.weekday()]}요일 하루"
                + (f"\n방 {len(others)}곳에 글 {counts['total']}건이 왔습니다." if others else "")]]
     if todo:
-        blocks.append(["■ 답하시거나 하실 일", *(f"- {title(n)} {line}" for n, line in dict.fromkeys(todo[:MAX_TODO]))])
+        blocks.append(["■ 답하시거나 하실 일", *(f"- {room_title(n)} {line}" for n, line in dict.fromkeys(todo[:MAX_TODO]))])
     elif others:
         blocks.append(["■ 답하시거나 하실 일로 보이는 글은 없었습니다."])
     if left:
         blocks.append(["■ 시키신 일 가운데 남은 것", *(f"- {line}" for _, line in dict.fromkeys(left[:MAX_TODO]))])
     first = list(dict.fromkeys(n for n, _ in todo))
     for n, r in sorted(others, key=lambda o: (first.index(o[0]) if o[0] in first else len(first), not lines_of[o[0]])):
-        blocks.append([f"{title(n)} 글 {r['total']}건", *(f"- {line}" for line in lines_of[n])])
+        blocks.append([f"{room_title(n)} 글 {r['total']}건", *(f"- {line}" for line in lines_of[n])])
     notes = []
     cut, secret = sum(r["cut"] for r in rooms), sum(r["secret"] for r in rooms)
     if cut:

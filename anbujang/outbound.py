@@ -36,6 +36,8 @@ ORDER = re.compile(r"(?:방|에|에게|한테|께|님)\s.*(?:보내\s*(?:줘|라
 
 PICK = re.compile(r"\s*(\d)\s*(?:번(?:\s*방)?)?(?:이?[요야]|에|으로)?[\s.!]*")  # 여러 방 가운데 고르는 번호
 
+ROOM_WORD = re.compile(r"(?:단체방|단톡방|대화방|채팅방|카톡방|톡방|단톡|방|님|씨)$")  # 방 이름 뒤에 붙여 부르는 말
+
 GUIDE = "보내시려면 '보내', 고치시려면 고칠 곳을, 그만두시려면 '아니'라고 해 주세요."
 AGAIN = "아직 보내지 않았습니다. " + GUIDE
 CANCELLED = "네, 보내지 않겠습니다."
@@ -253,16 +255,32 @@ def records(room, is_owner):
     return "<당신이 이 방에 먼저 보낸 글>\n" + "\n".join(lines[::-1]) + "\n</당신이 이 방에 먼저 보낸 글>" if lines else ""
 
 
+def match(name, rooms, near=False):
+    """그 이름의 방들. 지금 이름, 옛 이름, 이름의 일부 차례로 찾는다. near: 한두 글자 다른 이름."""
+    rooms = list(rooms.order_by("name", "pk").prefetch_related("old_names"))
+    plain = {r.pk: [_plain(n) for n in (r.name, *(old.name for old in r.old_names.all()))] for r in rooms}
+    word = _plain(name)
+    words = [w for w in dict.fromkeys((word, ROOM_WORD.sub("", word))) if w]
+    ways = [
+        lambda r, w: plain[r.pk][0] == w,
+        lambda r, w: w in plain[r.pk][1:],
+        lambda r, w: len(w) >= 2 and any(w in n for n in plain[r.pk]),
+        lambda r, w: any(len(n) >= 2 and n in w for n in plain[r.pk]),
+    ]
+    if near:
+        ways = [lambda r, w: len(w) >= 3 and bool(difflib.get_close_matches(w, plain[r.pk], n=1, cutoff=0.75))]
+    for same in ways:
+        for w in words:
+            found = [r for r in rooms if same(r, w)]
+            if found:
+                return found
+    return []
+
+
 def find(name, owner_room):
     """(보낼 수 있는 방들, 못 보내는 까닭). 방이 여럿이면 여쭤야 한다."""
-    word = _plain(name)
     rooms = list(Room.objects.active().filter(is_new=False).order_by("name", "pk"))
-    found = [r for r in Room.objects.active() if _plain(r.name) == word] if word else []
-    if not found:
-        short = re.sub(r"(?:단톡방|톡방|방|님|씨)$", "", word)
-        for w in (word, short):
-            found = found or [r for r in Room.objects.active() if len(w) >= 2 and w in _plain(r.name)]
-        found = found or [r for r in rooms if len(_plain(r.name)) >= 2 and _plain(r.name) in word]
+    found = match(name, Room.objects.active()) or match(name, Room.objects.active(), near=True)
     if found == [owner_room]:
         return [], OWN_ROOM
     found = [r for r in found if r != owner_room]
@@ -277,7 +295,7 @@ def find(name, owner_room):
             + "\n".join(f"- {_label(r)}: {MODES[r.mode]}" for r in found[:MAX_CHOICES])
         )
     able = [r for r in rooms if r.reply_allowed and r != owner_room]
-    near = difflib.get_close_matches(word, [_plain(r.name) for r in able], n=MAX_CHOICES, cutoff=0.4)
+    near = difflib.get_close_matches(_plain(name), [_plain(r.name) for r in able], n=MAX_CHOICES, cutoff=0.4)
     near = [r for r in able if _plain(r.name) in near] or able[:MAX_CHOICES]
     if not near:
         return [], "답하기로 켜 두신 다른 방이 없어 보낼 곳이 없습니다. 관리 화면에서 방을 켜 주세요."
@@ -303,7 +321,8 @@ def _label(room):
 
 
 def _plain(text):
-    return re.sub(r"[\W_]", "", text.casefold()) or re.sub(r"\s", "", text)
+    plain = re.sub(r"[\W_]", "", text.casefold()) or re.sub(r"\s", "", text)
+    return re.sub("에이[전젼]트", "agent", plain)
 
 
 def _text(message, args, turns):

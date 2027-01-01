@@ -5,7 +5,6 @@
 도구가 없어, 글 속에 무엇을 시키는 말이 있어도 보내기나 기억하기로 이어지지 않는다.
 """
 
-import difflib
 import re
 from collections import Counter
 from datetime import datetime, time, timedelta
@@ -13,8 +12,8 @@ from datetime import datetime, time, timedelta
 from django.db.models import Count
 from django.utils import timezone
 
-from . import digest, gemini, memory, outbound
-from .models import Message, Photo, Room
+from . import digest, gemini, memory, outbound, title
+from .models import Message, Photo, Room, Setting
 from .photos import ONLY_PHOTO
 
 MAX_ROWS, MAX_INPUT = 400, 24000  # 한 번에 읽는 글 수와 글자. 폰이 30초까지만 기다린다
@@ -96,12 +95,13 @@ def answer(message, todo, asked, history, timeout):
         return problem, None
     message.timings["read"] = todo
     days = [memory._day(d) for d in todo["days"]]
-    got = gather(room, days[0] if days else None, days[-1] if days else None)
-    title = f"[{room.name.strip()}]{' 단톡방' if room.is_group else ''}"
+    called = Setting.load().title_in(message.room)
+    got = gather(room, days[0] if days else None, days[-1] if days else None, called)
+    top = f"[{room.name.strip()}]{' 단톡방' if room.is_group else ''}"
     if not got["total"]:
         last = digest.timed(Message.objects.filter(room=room)).order_by("-talk_at").first()
         when = f"{_span(*days) if len(days) > 1 else _date(days[0])}에 " if days else ""
-        return f"{title}에는 {when}저장된 글이 없습니다." + (
+        return f"{top}에는 {when}저장된 글이 없습니다." + (
             f" 마지막으로 저장된 글은 {memory.when(last.talk_at)}에 온 것입니다." if last
             else " 답하기나 기록만으로 켜 두신 뒤에 온 글부터 저장됩니다."
         ), None
@@ -111,14 +111,15 @@ def answer(message, todo, asked, history, timeout):
     if got["secret"]:
         notes.append(f"비밀번호나 번호 같은 것이 든 {got['secret']}건은 뺐습니다.")
     if not got["lines"]:
-        return "\n\n".join([title, *notes]), None
-    head = f"{title}\n{_span(got['first'], got['last'])} 글 {got['read']}건"
+        return "\n\n".join([top, *notes]), None
+    head = f"{top}\n{_span(got['first'], got['last'])} 글 {got['read']}건"
     frame = "\n\n".join([head, "", *(["\n".join(notes)] if notes else [])])
-    made = gemini.read_room(asked, history, "\n".join(got["lines"]), room.is_group, got["cut"] > 0, MAX_REPLY - len(frame) - 2, timeout)
-    return "\n\n".join([head, made.text, *(["\n".join(notes)] if notes else [])]), made
+    history = [(called.call(q), called.own(a)) for q, a in history]
+    made = gemini.read_room(called.call(asked), history, "\n".join(got["lines"]), room.is_group, got["cut"] > 0, MAX_REPLY - len(frame) - 2, timeout)
+    return "\n\n".join([head, called.call(made.text), *(["\n".join(notes)] if notes else [])]), made
 
 
-def gather(room, start=None, end=None):
+def gather(room, start=None, end=None, called=title.NOBODY):
     """그 기간에 온 글을 새것부터 담고 시간 차례로 돌려준다. 기간이 없으면 최근 글."""
     rows = digest.timed(Message.objects.filter(room=room))
     if start:
@@ -132,7 +133,7 @@ def gather(room, start=None, end=None):
     ).order_by().values_list("message_client_id").annotate(Count("pk"))))
     lines, used, secret, read, first, last = [], 0, 0, 0, None, None
     for m in picked_rows:
-        line = _line(room, m, shots[m.client_id] or (1 if m.photo_id else 0))
+        line = _line(m, called, shots[m.client_id] or (1 if m.photo_id else 0))
         if line and used + len(line) > MAX_INPUT:
             break
         read += 1
@@ -145,21 +146,21 @@ def gather(room, start=None, end=None):
     return {"lines": lines[::-1], "total": total, "read": read, "cut": total - read, "secret": secret, "first": first, "last": last}
 
 
-def _line(room, m, shots):
+def _line(m, called, shots):
     """한 줄로. 비밀번호 같은 것이 들었으면 빈 글."""
     if memory.hide(m.text) != m.text:
         return ""
-    text = digest._flat(m.text, EACH)
+    text = digest._flat(called.call(m.text), EACH)
     only = ONLY_PHOTO.fullmatch(m.text.strip())
     if only or shots:
         told = re.search(r"\d+", m.text) if only else None
         count = f"(사진 {max(shots, int(told[0]) if told else 1)}장)"
         text = count if only else f"{text} {count}"
     at = timezone.localtime(m.talk_at)
-    who = digest._flat(m.sender, 30) or "이름 없음"
+    who = digest._flat(called.label(m.sender), 30) or "이름 없음"
     line = f"{at:%Y-%m-%d} {gemini._clock(at)} {who}: {text}"
     if m.reply and m.status == Message.Status.DONE and memory.hide(m.reply) == m.reply:
-        line += f"\n{at:%Y-%m-%d} 안부장이 {who}에게 답함: {digest._flat(m.reply, REPLY_EACH)}"
+        line += f"\n{at:%Y-%m-%d} 안부장이 {who}에게 답함: {digest._flat(called.own(m.reply), REPLY_EACH)}"
     return line
 
 
@@ -174,35 +175,13 @@ def _span(first, last):
     return _date(first) if days[0] == days[1] else f"{_date(first)} ~ {_date(last)}"
 
 
-def _names(room):
-    return [room.name, *(old.name for old in room.old_names.all())]
-
-
-def _plain(text):
-    return outbound._plain(text).replace("에이전트", "agent").replace("에이젼트", "agent")
-
-
 def find(name, owner_room):
     """(볼 수 있는 방들, 못 보는 까닭). 지금 이름, 옛 이름, 이름의 일부, 비슷한 이름 차례로 찾는다."""
-    word = _plain(name)
-    short = re.sub(r"(?:단체방|단톡방|대화방|채팅방|카톡방|톡방|단톡|방|님|씨)$", "", word)
-    words = list(dict.fromkeys(w for w in (word, short) if w))
-    shown, hidden = (
-        list(rooms.order_by("name", "pk").prefetch_related("old_names")) for rooms in (Room.objects.active(), Room.objects.hidden())
+    shown, hidden = Room.objects.active(), Room.objects.hidden()
+    found = (
+        outbound.match(name, shown) or outbound.match(name, hidden)
+        or outbound.match(name, shown, near=True) or outbound.match(name, hidden, near=True)
     )
-    plain = {r.pk: [_plain(n) for n in _names(r)] for r in (*shown, *hidden)}
-    exact = [
-        lambda r, w: plain[r.pk][0] == w,
-        lambda r, w: w in plain[r.pk][1:],
-        lambda r, w: len(w) >= 2 and any(w in n for n in plain[r.pk]),
-        lambda r, w: any(len(n) >= 2 and n in w for n in plain[r.pk]),
-    ]
-    near = [lambda r, w: len(w) >= 3 and bool(difflib.get_close_matches(w, plain[r.pk], n=1, cutoff=0.75))]
-    found = []
-    for rooms, ways in ((shown, exact), (hidden, exact), (shown, near), (hidden, near)):
-        for same in ways:
-            for w in words:
-                found = found or [r for r in rooms if same(r, w)]
     if not found:
         return [], f"'{name}' 방을 찾지 못했습니다.\n\n{_listed(owner_room)}"
     others = [r for r in found if r != owner_room]

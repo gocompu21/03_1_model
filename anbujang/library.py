@@ -21,6 +21,8 @@ from django.db import connection, transaction
 from django.db.models import F, TextField, Value
 from django.db.models.functions import Concat, Lower, Replace, StrIndex
 
+from . import title
+
 logger = logging.getLogger(__name__)
 
 MAX_TOTAL = 3000  # 제미나이에 넘기는 자료 전체 글자 수
@@ -32,7 +34,7 @@ COMMON_IN_QUESTIONS = 40  # 이보다 많은 문제에 나오는 낱말 하나�
 DB_TIMEOUT_MS = 1000
 
 # 사전에 있어도 일상 말이라 자료를 고르는 근거로 삼지 않는다
-STOP_WORDS = {"나무", "수목", "식물", "안부장", "대표님"}
+STOP_WORDS = {"나무", "수목", "식물", "안부장", *title.ALL}
 # 생활에서 쓰는 말 → 사전의 말
 SYNONYMS = {
     r"옮겨\s*심|옮겨\s*[가오]|옮기": "이식",

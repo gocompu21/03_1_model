@@ -133,7 +133,7 @@
                 {% for room in owner_choices %}<option value="{{ room.pk }}"{% if room.pk == owner_room.pk %} selected{% endif %}>{{ room.name }}</option>{% endfor %}
             </select> <button class="b main">바꾸기</button></span>
         </form>
-        <p class="sub">이 방에서만 '대표님'이라 부릅니다. 다른 1:1 방에서는 '홍길동님'처럼 이름으로 부르고, 별명이나 그림 글자라 부르기 어색하면 호칭 없이 답합니다.{% if not owner_room %} <strong>지금은 정해져 있지 않아 모두 이름으로 부릅니다.</strong>{% endif %}</p>
+        <p class="sub">이 방에서는 '{{ title_here }}'이라 부릅니다. 단톡방에서 이 방의 이름(옛 이름도)과 똑같은 이름으로 온 글에는 '{{ title_elsewhere }}'이라 부릅니다. 부르는 말만 그럴 뿐, 보내기나 다른 방 보기는 이 방에서만 됩니다. 다른 1:1 방에서는 '홍길동님'처럼 이름으로 부르고, 별명이나 그림 글자라 부르기 어색하면 호칭 없이 답합니다.{% if not owner_room %} <strong>지금은 정해져 있지 않아 모두 이름으로 부릅니다.</strong>{% endif %}</p>
         <form class="row" style="margin-top: 34px" method="post" action="{% url 'anbujang_panel:save_notify' %}">
             {% csrf_token %}
             <label for="notify_room">새 방 알림 받을 방</label>
@@ -151,7 +151,7 @@
                 <tr><th scope="row">답하는 방</th><td>{% for room in rooms %}<div>{{ room.name }} ({% if room.is_group %}단톡방{% else %}1:1{% endif %})</div>{% endfor %}<span class="sub">1:1 방은 그 상대의 글에 모두, 단톡방은 누가 부르든 안부장에게 한 말에만 답합니다.</span></td></tr>
                 <tr><th scope="row">기록만 하는 방</th><td>{% for room in log_rooms %}<div>{{ room.name }} ({% if room.is_group %}단톡방{% else %}1:1{% endif %})</div>{% empty %}없음{% endfor %}<span class="sub">답은 전혀 보내지 않고 올라온 글을 모두 저장합니다. {% if setting.digest_logged %}아침 정리를 만들 때와 {% endif %}대표님이 그 방 내용을 물으실 때만 글을 구글 제미나이로 보냅니다.</span></td></tr>
                 <tr><th scope="row">부르는 말</th><td>1:1 방은 없음, 단톡방은 '안부장'<span class="sub">단톡방에서는 글에 이 말이 없으면 저장만 하고, 나중에 안부장이 답할 때 최근 글로 참고합니다. 이 말이 든 글은 안부장에게 한 말인지 제미나이가 먼저 보고, 아니거나 애매하면 답하지 않습니다.</span></td></tr>
-                <tr><th scope="row">부르는 이름</th><td>{% if owner_room %}{{ owner_room.name }} 방은 '대표님'{% else %}대표님 방이 정해져 있지 않음{% endif %}<span class="sub">다른 방에서는 이름에 '님'을 붙입니다. 거기서는 대표님의 일정이나 다른 대화를 아는 것처럼 말하지 않게 합니다.</span></td></tr>
+                <tr><th scope="row">부르는 이름</th><td>{% if owner_room %}{{ owner_room.name }} 방은 '{{ title_here }}'{% else %}대표님 방이 정해져 있지 않음{% endif %}<span class="sub">다른 방에서는 그 방과 이름이 똑같으면 '{{ title_elsewhere }}', 그 밖의 분은 이름에 '님'을 붙입니다. 거기서는 대표님의 일정이나 다른 대화를 아는 것처럼 말하지 않게 합니다.</span></td></tr>
                 <tr><th scope="row">하루 상한</th><td>{{ quota.limit }}건<span class="sub">한국 시각 밤 12시 기준. 1:1 방의 "응", "고마워" 같은 짧은 글도 답하면 한 건입니다. 기출을 풀며 "3번", "다음"처럼 짧게 하신 말은 제미나이를 쓰지 않아 세지 않습니다. '하루 상한과 사용량'에서 바꿀 수 있습니다.</span></td></tr>
                 <tr><th scope="row">1분 제한</th><td>서버 {{ server_rate }}건, 폰 앱 5건<span class="sub">폰 앱이 먼저 걸립니다. 넘은 글에는 답하지 않습니다. 잇달아 보내신 글은 묶어서 한 번에 답할 수 있습니다.</span></td></tr>
                 <tr><th scope="row">앞 대화 참고</th><td>최근 {{ history_turns }}번 남짓은 그대로, 그 앞은 요약해서<span class="sub">같은 방의 대화만 봅니다. 대표님 방에서 "○○ 방 내용 정리해 줘"라고 하실 때만 그 방의 글을 읽습니다. "전에 말한 ○○"처럼 옛일을 물으시면 그 방의 옛 대화를 찾아봅니다. 비밀번호나 카드번호가 든 글은 빼고 봅니다.</span></td></tr>

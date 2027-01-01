@@ -13,8 +13,8 @@ from django.db.models import F, Q
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
-from . import gemini
-from .models import Memory, Message, Summary
+from . import gemini, title
+from .models import Memory, Message, Setting, Summary
 
 logger = logging.getLogger(__name__)
 
@@ -67,11 +67,10 @@ def when(moment, now=None):
     return f"{day} {gemini._clock(moment)}"
 
 
-def said(message):
-    """단톡방에서는 누가 한 말인지 앞에 붙인다."""
-    if not message.room.is_group:
-        return message.text
-    return f"{' '.join(message.sender.split())}: {message.text}"
+def said(message, called=title.NOBODY):
+    """단톡방에서는 누가 한 말인지 앞에 붙인다. called: 글 속의 대표님 이름을 바꿔 적는 법."""
+    text = called.call(message.text)
+    return f"{called.label(message.sender)}: {text}" if message.room.is_group else text
 
 
 def _talks(room, unanswered=False):
@@ -97,7 +96,7 @@ def turns(message):
     return kept[::-1]
 
 
-def around(message):
+def around(message, called=title.NOBODY):
     """단톡방에서 사람들끼리 나눈 최근 글. 답한 글은 turns 가 넘긴다.
 
     폰이 묶어 보내 늦게 들어오기도 하므로 저장된 차례가 아니라 보낸 시각으로 본다.
@@ -112,7 +111,7 @@ def around(message):
         if hide(row.text) != row.text:
             continue
         row.text = " ".join(row.text.split())
-        line = f"({when(row.sent_at)}) {said(row)[:AROUND_EACH]}"
+        line = f"({when(row.sent_at)}) {said(row, called)[:AROUND_EACH]}"
         chars += len(line)
         if chars > AROUND_CHARS:
             break
@@ -154,10 +153,12 @@ def _day(value):
         return None
 
 
-def recall(message, args, skip=()):
+def recall(message, args, skip=(), called=title.NOBODY):
     """그 방의 옛 대화에서 찾는다. 값은 제미나이가 준 것이라 모양을 다시 본다."""
     words = args.get("words")
     words = [w.strip() for w in words if isinstance(w, str) and 2 <= len(w.strip()) <= 30][:6] if isinstance(words, list) else []
+    if called.names and any(t in w for t in title.ALL for w in words):
+        words += [w for w in (*title.ALL, *called.names) if len(w) >= 2 and w not in words]  # 저장된 글에는 이름으로 적혀 있다
     start, end = _day(args.get("from_date")), _day(args.get("to_date"))
     if not (words or start or end):
         return []
@@ -184,7 +185,7 @@ def recall(message, args, skip=()):
         asked, answered = hide(row.text), hide(row.reply)
         who = "" if row.room.is_group else "상대: "
         row.text = _around(asked, words)
-        lines.append(f"({when(row.received_at)}) {who}{said(row)}" + (f"\n안부장: {_around(answered, words)}" if answered else ""))
+        lines.append(f"({when(row.received_at)}) {who}{said(row, called)}" + (f"\n안부장: {called.own(_around(answered, words))}" if answered else ""))
     return lines
 
 
@@ -258,11 +259,14 @@ def summarize(message_id):
     old = list(rows[: min(rows.count() - KEEP, MAX_TURNS)])
     for row in old:
         row.text, row.reply = hide(row.text)[:600], hide(row.reply)[:300]
+    setting = Setting.load()
+    called = setting.title_in(room)
+    heard = title.NOBODY if setting.is_owner(room) else called
     talk = "\n".join(
-        f"({timezone.localtime(row.received_at):%Y-%m-%d %H:%M}) {'' if room.is_group else '상대: '}{said(row)}\n안부장: {row.reply}"
+        f"({timezone.localtime(row.received_at):%Y-%m-%d %H:%M}) {'' if room.is_group else '상대: '}{said(row, heard)}\n안부장: {called.own(row.reply)}"
         for row in old
     )
-    answer = gemini.summarize(summary.text, talk, MAX_SUMMARY)
+    answer = gemini.summarize(heard.call(summary.text), talk, MAX_SUMMARY)
     text = "\n".join(line for line in answer.text.splitlines() if hide(line) == line)
     with transaction.atomic():
         # 그사이 방 종류를 바꾸거나 요약을 지웠으면 버린다

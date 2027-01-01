@@ -24,7 +24,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
-from . import digest, gemini, library, memory, photos, pretty, rooms as known_rooms, usage, views
+from . import digest, gemini, library, memory, photos, pretty, rooms as known_rooms, title, usage, views
 from .models import LINK_DAYS, Digest, Memory, Message, Outbound, Photo, Room, Setting, Summary
 
 PAGE_SIZE = 20
@@ -167,9 +167,7 @@ def _chat(talks, owner_room, single=False):
     쓴 글은 오른쪽, 안부장 답은 왼쪽. 단톡방에서는 대표님 방의 이름(옛 이름도)으로 온 글만
     오른쪽이고, 대표님 방을 정하지 않았거나 이름이 다르면 왼쪽에 이름과 함께 둔다.
     """
-    owner = set()
-    if owner_room:
-        owner = {name.strip() for name in (owner_room.name, *owner_room.old_names.values_list("name", flat=True))}
+    owner = title.Title(title.names_of(owner_room))
     shots = _photos_of(talks)
     rows = []
 
@@ -186,7 +184,7 @@ def _chat(talks, owner_room, single=False):
         })
 
     for m in sorted(talks, key=lambda m: (m.talk_at, m.pk)):
-        mine = not m.room.is_group or m.sender.strip() in owner
+        mine = not m.room.is_group or owner.is_mine(m.sender)
         quiet = m.is_silent or (single and m.status not in ANSWERED)
         side, note = "right" if mine else "left", m.status_text if quiet else ""
         # 카톡처럼 사진은 말풍선 없이 따로, 함께 쓴 글은 그 아래 말풍선에
@@ -418,6 +416,8 @@ def settings_page(request, part=None):
             notify_room=setting.notify_room,
             notify_now=setting.notify_now,
             notify_choices=notify_choices(),
+            title_here=title.TO_OWNER,
+            title_elsewhere=title.ELSEWHERE,
         )
     elif part == "rules":
         frame.update(
@@ -430,6 +430,8 @@ def settings_page(request, part=None):
             quiz_rooms=settings.ANBUJANG_QUIZ_ROOMS,
             server_rate=views.RATE_LIMIT,
             history_turns=memory.KEEP,
+            title_here=title.TO_OWNER,
+            title_elsewhere=title.ELSEWHERE,
             max_notes=memory.MAX_NOTES,
             max_text=views.MAX_TEXT_LENGTH,
             max_reply=gemini.MAX_REPLY_LENGTH,

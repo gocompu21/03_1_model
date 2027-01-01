@@ -9,6 +9,8 @@ from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
 
+from . import title
+
 
 class Setting(models.Model):
     """관리 화면에서 바꾸는 설정. 줄은 하나뿐이다(pk=1)."""
@@ -52,6 +54,13 @@ class Setting(models.Model):
         if room and room.reply_allowed and not room.is_group and room.deleted_at is None:
             return room
         return None
+
+    def title_in(self, room):
+        """그 방에 나갈 글에서 대표님을 부르는 법. 부르는 말에만 쓰고 권한에는 쓰지 않는다(title.py)."""
+        found = title.Title(title.names_of(self.owner_room), title.TO_OWNER if self.is_owner(room) else title.ELSEWHERE)
+        if not room.is_group and not self.is_owner(room) and found.is_mine(room.name):
+            return title.NOBODY  # 이름이 같은 다른 분의 1:1 방. 그 이름은 그 방 상대의 것이다
+        return found
 
     def is_owner(self, room):
         return not room.is_group and room.pk == self.owner_room_id

@@ -214,7 +214,7 @@ class ReadingTests(TestCase):
         self.assertNotIn("글번호1", self.given)
         self.assertLess(self.given.index("글번호2"), self.given.index("글번호5"))
         self.assertIn("앞쪽은 빠져", self.given)
-        with patch.object(reading, "MAX_INPUT", 90):
+        with patch.object(reading, "MAX_INPUT", 70):  # 시각에 따라 줄 길이가 다르다
             self.assertRegex(self.read(), r"최근 [12]건만")
         self._generate.side_effect = lambda *a, **k: gemini.Answer("가나다라 마바사. " * 200, 1, 1)
         self.assertLessEqual(len(self.read()), 1000)

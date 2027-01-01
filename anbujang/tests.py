@@ -905,7 +905,7 @@ class GeminiTests(TestCase):
             gemini.ask("박철수: 안녕", is_group=True)
             group = call.call_args.kwargs["config"].system_instruction
         self.assertIn("상대를 '대표님'이라 부릅니다", direct)
-        self.assertIn("상대를 '대표님'이라 부르지 않습니다", group)
+        self.assertIn("상대를 이름 없이 '튜터님'이나 '대표님'이라고 부르지 않습니다", group)
         self.assertNotIn("상대를 '대표님'이라 부릅니다", group)
 
     def test_photo_goes_with_the_last_message(self):
@@ -1609,7 +1609,7 @@ class NotifyTests(TestCase):
 
 @override_settings(ANBUJANG_KEY=KEY, GEMINI_API_KEY="fake", ANBUJANG_MODEL="fake-model", ANBUJANG_TIMEOUT=20)
 class OwnerRoomTests(TestCase):
-    """'대표님'은 대표님 방에서만 쓴다"""
+    """1:1 은 대표님 방에서만 대표님이라 부른다. 다른 방에서 부르는 말은 tests_title.py"""
 
     OWNER = "상대를 '대표님'이라 부릅니다"
 

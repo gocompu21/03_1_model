@@ -28,7 +28,7 @@ from django.utils.crypto import constant_time_compare
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 
-from . import digest as digests, gemini, library, memory, outbound, photos, pictures, quiz, reading, rooms as known_rooms, router, usage
+from . import digest as digests, gemini, library, memory, outbound, photos, pictures, quiz, reading, rooms as known_rooms, router, title, usage
 from .models import Memory, Message, Outbound, Photo, PhotoLink, QuizState, Room, Setting
 
 try:
@@ -654,18 +654,24 @@ def _compose(message, jpeg, started, setting, draft=None):
         message.model_name = ""
         return Extra(state=state)
 
+    # 대표님 이름을 부르는 말로 바꿔 넘긴다. 부르는 말일 뿐 할 수 있는 일은 그대로다.
+    # 대표님 방에서 쓰신 글은 고치지 않는다. 이름을 그대로 써 달라고 하셨을 수 있다
+    called = setting.title_in(room)
+    heard = title.NOBODY if is_owner else called
+    said = memory.said(message, heard)
     earlier = memory.turns(message)
     previous = earlier[-1].text if earlier else ""
     history = [
-        (f"({memory.when(m.received_at)}) {memory.said(m)}" + ("\n(사진을 함께 보냄)" if m.photo_id else ""), m.reply)
+        (f"({memory.when(m.received_at)}) {memory.said(m, heard)}" + ("\n(사진을 함께 보냄)" if m.photo_id else ""),
+         called.own(m.reply, polite=is_owner))
         for m in earlier
     ]
     quiz_on = quiz.allowed(room, is_owner)
     state = quiz.active(room) if quiz_on else None
     asked_at = time.monotonic()
     # 다른 방에서 읽어 온 글은 할 일을 고르는 데 넣지 않는다. 그 안의 말이 지시가 되지 않게
-    before = [(said, reading.stub(m) if is_owner and reading.mark(m) else reply) for m, (said, reply) in zip(earlier, history)]
-    decision = router.decide(memory.said(message), before, quiz_on, state, has_photo=jpeg is not None,
+    before = [(asked, reading.stub(m) if is_owner and reading.mark(m) else reply) for m, (asked, reply) in zip(earlier, history)]
+    decision = router.decide(said, before, quiz_on, state, has_photo=jpeg is not None,
                              is_group=room.is_group, is_owner=is_owner, draft=draft)
     message.timings["router"] = _ms(asked_at)  # 실패해 기다리기만 한 시간도 든다
     calls = decision.calls if decision else {}
@@ -701,6 +707,8 @@ def _compose(message, jpeg, started, setting, draft=None):
         question = calls["ask_back"].get("question")
         message.reply = gemini.clean_reply(question if isinstance(question, str) else "")[:150] or ASK_BACK
         return Extra()
+    if "remember" in calls and not is_owner and title.ASKS_TITLE.search(text):
+        calls.pop("remember")  # 스스로 대표님이라며 그렇게 불러 달라는 말은 기억해 두지 않는다
     if "remember" in calls:
         _routed_only(message, decision)
         message.reply, note = memory.remember(message, calls["remember"])
@@ -735,15 +743,16 @@ def _compose(message, jpeg, started, setting, draft=None):
     message.search_ms = material.ms
     recalled = None
     if "recall_talk" in calls:
-        recalled = memory.recall(message, calls["recall_talk"], skip=[m.pk for m in earlier])
+        recalled = memory.recall(message, calls["recall_talk"], skip=[m.pk for m in earlier], called=heard)
     left = ANSWER_WITHIN - (time.monotonic() - started)
     background = "\n\n".join(part for part in (
-        memory.background(room, recalled, memory.around(message)), outbound.records(room, is_owner)
+        heard.call(memory.background(room, recalled, memory.around(message, heard))),
+        heard.call(outbound.records(room, is_owner)),
     ) if part)
     asked_at = time.monotonic()
     try:
         answer = gemini.ask(
-            memory.said(message),
+            said,
             history,
             room.is_group,
             photo=jpeg,
@@ -752,14 +761,16 @@ def _compose(message, jpeg, started, setting, draft=None):
             is_owner=is_owner,
             name="" if is_owner or room.is_group else room.name,
             memory=background,
+            by_owner=room.is_group and called.is_mine(message.sender),
             timeout=max(10, min(settings.ANBUJANG_TIMEOUT, left)),
         )
     finally:
         message.timings["answer"] = _ms(asked_at)
-    message.reply = answer.text
-    if any(m.reply.startswith("대표님,") for m in earlier[-3:]):
+    message.reply = called.call(answer.text, polite=True)
+    start = rf"(?:{'|'.join(title.ALL)}),"
+    if is_owner and any(re.match(start, m.reply) for m in earlier[-3:]):
         # 말해 두어도 앞의 답을 따라 되풀이할 때가 있다
-        message.reply = re.sub(r"^대표님,\s*(?=\S)", "", message.reply)
+        message.reply = re.sub(rf"^{start}\s*(?=\S)", "", message.reply)
     message.source_note = _source_note(material.sources, answer.used, "look_up" in calls)
     message.input_tokens = answer.input_tokens
     message.output_tokens = answer.output_tokens
