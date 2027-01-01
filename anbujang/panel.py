@@ -13,6 +13,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth.decorators import login_required
+from django.core.cache import cache
 from django.core.paginator import Paginator
 from django.db.models import Case, Count, Exists, F, OuterRef, Q, Sum, When
 from django.db.models.functions import TruncDate
@@ -31,6 +32,9 @@ PAGE_SIZE = 20
 PHOTO_PAGE_SIZE = 24
 NEARLY_FULL = 80  # 하루 상한의 몇 %부터 얼마 안 남았다고 알릴지
 ROOM_TALKS = 30  # 방의 대화창에 한 번에 가져올 글
+
+LINK = re.compile(r"https://[^\s<>\"'`]{1,2000}", re.I)
+TITLE_KEPT, NO_TITLE_KEPT = 6 * 3600, 600  # 초. 유튜브에서 받은 제목, 받지 못했다는 것을 기억하는 동안
 
 # 방의 상태 셋
 REPLY, LOG, OFF = "answer", "log", "off"
@@ -171,17 +175,21 @@ def _chat(talks, owner_room, single=False):
     shots = _photos_of(talks)
     rows = []
 
-    def add(m, side, who, at, part="", note=""):
-        # part: 받은 글 "", 함께 온 사진 "p", 안부장 답 "a"
-        is_reply = part == "a"
+    def add(m, side, who, at, part="", note="", text=None, last=True):
+        # part: 받은 글 "", 함께 온 사진 "p", 안부장 답 "a"(나눠 보냈으면 "a", "a1", "a2"…), 그 글의 영상 카드는 뒤에 "v"
+        is_reply = part.startswith("a")
+        text = m.text if text is None else text
         rows.append({
             "m": m, "side": side, "who": who, "at": timezone.localtime(at), "part": part, "is_reply": is_reply, "note": note,
-            "html": pretty.dress(m.reply if is_reply else m.text, answer=is_reply),
+            "html": pretty.dress(text, answer=is_reply), "last": last, "card": None,
             "kind": pretty.kind(m.text) if m.room.is_group and not part else "",
             "photos": shots[m.pk] if part == "p" else [],
             "shape": photos.shape(shots[m.pk][0]) if part == "p" and len(shots[m.pk]) == 1 else None,
             "under_photo": not part and bool(shots[m.pk]),
         })
+        card = None if single or part == "p" else _card(text)
+        if card:  # 카톡처럼 글 아래에 따로. 글 하나에 카드 하나
+            rows.append({**rows[-1], "part": part + "v", "card": card, "kind": "", "note": "", "under_photo": False})
 
     for m in sorted(talks, key=lambda m: (m.talk_at, m.pk)):
         mine = not m.room.is_group or owner.is_mine(m.sender)
@@ -195,7 +203,12 @@ def _chat(talks, owner_room, single=False):
             add(m, side, m.sender, m.talk_at, note=note)
         if m.reply or m.status in (Message.Status.PENDING, Message.Status.FAILED):
             note = m.status_text if m.status == Message.Status.LIMITED else ""
-            add(m, "left", "안부장", max(m.replied_at or m.talk_at, m.talk_at), part="a", note=note)
+            pieces = videos.replies(m) or [m.reply]  # 카톡에 영상마다 나눠 보낸 답
+            for n, piece in enumerate(pieces):
+                add(
+                    m, "left", "안부장", max(m.replied_at or m.talk_at, m.talk_at), part=f"a{n or ''}",
+                    note=note if n == len(pieces) - 1 else "", text=piece, last=n == len(pieces) - 1,
+                )
     rows.sort(key=lambda row: row["at"])
     before = None
     for row in rows:
@@ -209,6 +222,32 @@ def _chat(talks, owner_room, single=False):
             before["clock"] = False
         before = row
     return rows
+
+
+def _card(text):
+    """글에 든 첫 유튜브 영상의 카드. 제목은 이미 아는 것만 넣고, 나머지는 화면이 video 로 따로 가져온다."""
+    for found in LINK.finditer(text):
+        url = found[0].rstrip(".,;:!?)]}」』…")
+        number = videos.video_id(url)
+        if number:
+            return {"id": number, "url": url, "title": cache.get(f"anbujang:video:{number}") or ""}
+    return None
+
+
+@login_required
+@staff_member_required
+@never_cache
+def video(request, number):
+    """카드에 적을 영상 제목. 유튜브가 늦어도 대화창이 기다리지 않게 화면이 따로 부른다."""
+    if not videos.VIDEO_ID.fullmatch(number):
+        raise Http404
+    key = f"anbujang:video:{number}"
+    name = cache.get(key)
+    if name is None:
+        found = videos._check(videos._web(), f"https://www.youtube.com/watch?v={number}")
+        name = found.title if found else ""
+        cache.set(key, name, TITLE_KEPT if name else NO_TITLE_KEPT)
+    return JsonResponse({"title": name})
 
 
 def _photos_of(talks):

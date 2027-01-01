@@ -7,13 +7,14 @@ from html import unescape
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.db import connection
 from django.test import Client, SimpleTestCase, TestCase
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from django.utils.html import strip_tags
 
-from . import pretty, usage
+from . import pretty, usage, videos
 from .models import Message, Photo, Room, Setting
 from .rooms import rename
 
@@ -368,6 +369,72 @@ class PanelPageTests(TestCase):
         rows = self.client.get(PANEL + f"room/{self.room.pk}/").context["rows"]
         self.assertEqual([row["part"] for row in rows], ["p", "", "p", "p"])
         self.assertEqual([row["first"] for row in rows], [True, False, False, False])
+
+    def test_youtube_card(self):
+        """유튜브 주소가 든 글 아래에 첫 영상의 카드 하나. 글은 남이 쓴 것이라 태그가 되지 않는다."""
+        good = [
+            "https://www.youtube.com/watch?v=vid00000001&t=3", "https://youtu.be/vid00000001?si=x", "보세요 (https://m.youtube.com/watch?v=vid00000001).",
+            "https://www.youtube.com/shorts/vid00000001", "https://a.kr https://youtu.be/vid00000001\nhttps://youtu.be/vid00000002",
+            '<img src=x onerror=alert(1)> https://youtu.be/vid00000001?a="><script>alert(1)</script>', "https://youtu.be/vid00000001?a='onclick='x",
+        ]
+        bad = ["주소 없음", "https://youtu.be/short", "https://evil.kr/watch?v=vid00000001", "https://www.youtube.com/@who", "javascript:https",
+               "https://youtube.com.evil.kr/watch?v=vid00000001", 'https://youtu.be/vid0000"001']
+        for text in good + bad:
+            m = self.add(text, "logged", room=self.group)
+            r = self.client.get(PANEL + f"room/{self.group.pk}/")
+            html = r.content.decode().split('class="chat"')[1].split("<dialog")[0]
+            with self.subTest(text):
+                self.assertEqual([row["part"] for row in r.context["rows"]], ["", "v"] if text in good else [""])
+                self.assertEqual(html.count("https://i.ytimg.com/vi/vid00000001/mqdefault.jpg"), int(text in good))
+                self.assertNotIn("vid00000002/mqdefault", html)
+                self.assertNotIn("<script>alert", html)
+                self.assertNotIn("<img src=x", html)
+                for tag in re.findall(r'<a class="bubble pic card"[^>]*>', html):
+                    self.assertRegex(tag, r'^<a class="bubble pic card" href="https://[^"<>\']+" target="_blank" rel="noopener noreferrer">$')
+                self.assertNotContains(self.client.get(PANEL + f"log/{m.pk}/"), "ytimg")
+            m.delete()
+        self.add("영상 추천해 줘", reply="1. 전정\nhttps://youtu.be/vid00000001")
+        rows = self.client.get(PANEL + f"room/{self.room.pk}/").context["rows"]
+        self.assertEqual([(row["part"], row["first"], row["clock"]) for row in rows], [("", True, True), ("a", True, False), ("av", False, True)])
+
+    def test_answer_sent_in_pieces(self):
+        """영상마다 나눠 보낸 답은 말풍선도 나뉘고 저마다 카드가 붙는다. 꼬리는 처음, 시각과 근거는 끝에만."""
+        picks = [(videos.Video(f"vid0000000{n}", f"영상 {n}", "채널"), "까닭") for n in (1, 2)]
+        parts = videos.written("전정", picks)
+        m = self.add("찾아 줘", reply="\n\n".join(parts), source_note="근거: 유튜브", timings={"videos": {"sizes": [len(p) for p in parts]}})
+        r = self.client.get(PANEL + f"room/{self.room.pk}/")
+        rows = r.context["rows"][1:]
+        self.assertEqual([row["part"] for row in rows], ["a", "av", "a1", "a1v"])
+        self.assertEqual([row["card"] and row["card"]["id"] for row in rows], [None, "vid00000001", None, "vid00000002"])
+        self.assertEqual([row["first"] for row in rows], [True, False, False, False])
+        self.assertEqual([row["clock"] for row in rows], [False, False, False, True])
+        self.assertContains(r, "근거: 유튜브", 1)
+        self.assertContains(r, f'data-row="{m.pk}a1v"')
+        Message.objects.filter(pk=m.pk).update(timings={})
+        rows = self.client.get(PANEL + f"room/{self.room.pk}/").context["rows"]
+        self.assertEqual([row["part"] for row in rows], ["", "a", "av"])
+
+    def test_video_title(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        url = f"{PANEL}video/vid00000001/"
+        with patch("anbujang.videos._check", return_value=videos.Video("vid00000001", "전정 <b>방법</b>", "채널")) as asked:
+            for c in (Client(), self.plain):
+                self.assertEqual(c.get(url).status_code, 302)
+            for odd in ("short", "vid0000000001", "vid0000000%27"):
+                self.assertEqual(self.client.get(f"{PANEL}video/{odd}/").status_code, 404)
+            asked.assert_not_called()
+            for _ in range(2):
+                self.assertEqual(self.client.get(url).json(), {"title": "전정 <b>방법</b>"})
+            asked.assert_called_once()
+            self.add("https://youtu.be/vid00000001", "logged")
+            r = self.client.get(PANEL + f"room/{self.room.pk}/")
+            self.assertContains(r, "<strong>전정 &lt;b&gt;방법&lt;/b&gt;</strong>")
+            asked.assert_called_once()  # 대화창을 여는 동안에는 유튜브에 묻지 않는다
+        with patch("anbujang.videos._check", return_value=None) as asked:
+            for _ in range(2):
+                self.assertEqual(self.client.get(f"{PANEL}video/vid00000009/").json(), {"title": ""})
+            asked.assert_called_once()
 
     def test_photo_list_is_in_settings(self):
         r = self.client.get(f"{PANEL}photos/")

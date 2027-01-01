@@ -283,11 +283,52 @@
                 });
             }
 
+            // 유튜브 카드. 없어진 영상이면 유튜브가 너비 120 의 빈 그림을 준다. 제목은 보일 때쯤 하나씩 가져온다
+            function thumb(img) {
+                if (img.matches('.thumb img') && img.complete && img.naturalWidth <= 120) img.hidden = true;
+            }
+            ['load', 'error'].forEach(function (name) {
+                list.addEventListener(name, function (event) { thumb(event.target); }, true);
+            });
+            const titles = {}, queue = [];
+            let asking = false;
+            function ask() {
+                const spot = queue.shift();
+                if (!spot || asking) { if (spot) queue.unshift(spot); return; }
+                const url = spot.dataset.video;
+                asking = true;
+                (titles[url] = titles[url] || fetch(url).then(function (r) {
+                    if (!r.ok || r.redirected) throw new Error(r.status);
+                    return r.json();
+                }).then(function (got) { return got.title; }).catch(function () { return ''; })).then(function (title) {
+                    spot.textContent = title || '유튜브 영상';
+                    delete spot.dataset.video;
+                    asking = false;
+                    ask();
+                });
+            }
+            const near = window.IntersectionObserver && new IntersectionObserver(function (seen) {
+                seen.forEach(function (s) {
+                    if (!s.isIntersecting) return;
+                    near.unobserve(s.target);
+                    queue.push(s.target);
+                });
+                ask();
+            }, {root: chat, rootMargin: '400px 0px'});
+            function cards() {
+                list.querySelectorAll('.thumb img').forEach(thumb);
+                if (near) list.querySelectorAll('[data-video]:not([data-seen])').forEach(function (spot) {
+                    spot.dataset.seen = '';
+                    near.observe(spot);
+                });
+            }
+
             let busy = false;
             const watch = window.IntersectionObserver && new IntersectionObserver(function (seen) {
                 seen.forEach(function (s) { if (s.isIntersecting) load(s.target); });
             }, {root: chat, rootMargin: '400px 0px'});
             function look() {
+                cards();
                 if (!watch) return;
                 watch.disconnect();
                 list.querySelectorAll('.more:not([data-failed])').forEach(function (more) { watch.observe(more); });
