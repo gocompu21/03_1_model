@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx
 
-from . import gemini, memory, outbound, title
+from . import emoji, gemini, memory, outbound, title
 from .models import Message, Room
 
 logger = logging.getLogger(__name__)
@@ -264,7 +264,7 @@ def _pick(pool, message, queries, videos, seconds, found):
         if type(n) is not int or not 0 < n <= len(videos) or videos[n - 1] in [v for v, _ in picks]:
             continue
         why = _line(gemini.clean_reply(item["why"]), 70) if isinstance(item.get("why"), str) else ""
-        picks.append((videos[n - 1], "" if memory.hide(why) != why else why))
+        picks.append((videos[n - 1], "" if memory.hide(why) != why else emoji.strip(why)))
     return picks[:COUNT]
 
 
@@ -273,7 +273,7 @@ def written(words, picks):
     parts = []
     for n, (v, why) in enumerate(picks, 1):
         who = " · ".join(filter(None, (v.channel, "" if v.korean else "해외 영상")))
-        about = "\n".join(filter(None, (f"{n}. {v.title}", who, why)))
+        about = "\n".join(filter(None, (f"{n}. 🎬 {v.title}", f"📺 {who}", why)))
         # 주소 바로 앞까지가 영상 이야기다. 머리말은 첫 글에, 꼬리말은 마지막 글의 주소 앞에
         head = f"유튜브에서 '{words}'(으)로 찾은 영상입니다.\n\n" if n == 1 else ""
         parts.append(f"{head}{about}\n" + (f"\n{NOTE}\n" if n == len(picks) else "") + v.url)

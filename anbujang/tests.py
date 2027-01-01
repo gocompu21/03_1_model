@@ -1183,7 +1183,7 @@ class PictureLinkTests(TestCase):
         self.assertRegex(link.token, r"^[0-9a-f]{32}$")
         self.assertEqual(
             first,
-            "송충이로 잘 알려져 있습니다.\n\n솔나방 사진 보기\n"
+            "송충이로 잘 알려져 있습니다.\n\n📷 솔나방 사진 보기\n"
             f"https://site.test/anbujang/photo/{link.token}/",
         )
         self.assertEqual(self.post("안부장, 솔나방 사진 보여 줘").json()["reply"], first)
@@ -1667,7 +1667,7 @@ class OwnerRoomTests(TestCase):
         Room.objects.create(name="🌲{x}", reply_allowed=True)
         text = self.prompt("🌲{x}")
         self.assertIn("상대의 이름을 모릅니다", text)
-        self.assertNotIn("🌲", text)
+        self.assertNotIn("🌲{", text)
 
     def test_choices(self):
         Setting.objects.update_or_create(pk=1, defaults={"daily_limit": 77})

@@ -12,7 +12,7 @@ from datetime import datetime, time, timedelta
 from django.db.models import Count
 from django.utils import timezone
 
-from . import digest, gemini, memory, outbound, title
+from . import digest, emoji, gemini, memory, outbound, title
 from .models import Message, Photo, Room, Setting
 from .photos import ONLY_PHOTO
 
@@ -112,7 +112,7 @@ def answer(message, todo, asked, history, timeout):
         notes.append(f"비밀번호나 번호 같은 것이 든 {got['secret']}건은 뺐습니다.")
     if not got["lines"]:
         return "\n\n".join([top, *notes]), None
-    head = f"{top}\n{_span(got['first'], got['last'])} 글 {got['read']}건"
+    head = f"💬 {top}\n📅 {_span(got['first'], got['last'])} 글 {got['read']}건"
     frame = "\n\n".join([head, "", *(["\n".join(notes)] if notes else [])])
     history = [(called.call(q), called.own(a)) for q, a in history]
     made = gemini.read_room(called.call(asked), history, "\n".join(got["lines"]), room.is_group, got["cut"] > 0, MAX_REPLY - len(frame) - 2, timeout)
@@ -160,7 +160,7 @@ def _line(m, called, shots):
     who = digest._flat(called.label(m.sender), 30) or "이름 없음"
     line = f"{at:%Y-%m-%d} {gemini._clock(at)} {who}: {text}"
     if m.reply and m.status == Message.Status.DONE and memory.hide(m.reply) == m.reply:
-        line += f"\n{at:%Y-%m-%d} 안부장이 {who}에게 답함: {digest._flat(called.own(m.reply), REPLY_EACH)}"
+        line += f"\n{at:%Y-%m-%d} 안부장이 {who}에게 답함: {digest._flat(called.own(emoji.strip(m.reply)), REPLY_EACH)}"
     return line
 
 

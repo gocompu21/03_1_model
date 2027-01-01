@@ -67,7 +67,7 @@ class ReadingTests(TestCase):
         for text in ('"Agent 안부장" 내용을 추려 줘', "하나도 없어?", "Agent 안부장 방"):
             with self.subTest(text):
                 reply = self.read(text, ["Agent 안부장"])
-                self.assertTrue(reply.startswith("[대한 에이전트 안부장] 단톡방\n"), reply)
+                self.assertTrue(reply.startswith("💬 [대한 에이전트 안부장] 단톡방\n"), reply)
                 self.assertIn("글 1건\n\n· 솔바람: 회비는 만 원", reply)
                 self.assertIn("솔바람: 내일 회의는 3시입니다", self.given)
                 self.assertNotIn("다른 방의 글", self.given)
@@ -168,7 +168,7 @@ class ReadingTests(TestCase):
         self.assertIn("1. [나무 모임] 단톡방\n2. [나무 모임] 단톡방 (마지막 알림", reply)
         self._generate.assert_not_called()
         self.decide.reset_mock()
-        self.assertTrue(self.say("2번")["reply"].startswith("[나무 모임]"))
+        self.assertTrue(self.say("2번")["reply"].startswith("💬 [나무 모임]"))
         self.decide.assert_not_called()
         self.assertIn("둘째 방의 글", self.given)
         self.assertNotIn("첫째 방의 글", self.given)

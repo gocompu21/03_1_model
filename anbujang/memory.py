@@ -13,7 +13,7 @@ from django.db.models import F, Q
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
-from . import gemini, title
+from . import emoji, gemini, title
 from .models import Memory, Message, Setting, Summary
 
 logger = logging.getLogger(__name__)
@@ -91,7 +91,8 @@ def turns(message):
         chars += len(row.text) + len(row.reply)
         if (n >= KEEP and row.pk <= until) or (kept and chars > MAX_CHARS):
             break
-        row.text, row.reply = hide(row.text), hide(row.reply)
+        # 이모지는 그때그때 답에 맞게 새로 고른다. 다른 방에 보낼 글에도 섞이지 않는다
+        row.text, row.reply = hide(row.text), emoji.strip(hide(row.reply))
         kept.append(row)
     return kept[::-1]
 
@@ -182,7 +183,7 @@ def recall(message, args, skip=(), called=title.NOBODY):
     best = sorted(rows, key=score, reverse=True)[:FOUND]  # 점수가 같으면 새것 먼저
     lines = []
     for row in sorted(best, key=lambda row: row.pk):
-        asked, answered = hide(row.text), hide(row.reply)
+        asked, answered = hide(row.text), emoji.strip(hide(row.reply))
         who = "" if row.room.is_group else "상대: "
         row.text = _around(asked, words)
         lines.append(f"({when(row.received_at)}) {who}{said(row, called)}" + (f"\n안부장: {called.own(_around(answered, words))}" if answered else ""))
@@ -260,7 +261,7 @@ def summarize(message_id):
     rows = _talks(room).filter(pk__gt=summary.until).order_by("pk")
     old = list(rows[: min(rows.count() - KEEP, MAX_TURNS)])
     for row in old:
-        reply = videos.stub(row) if videos.mark(row) else hide(row.reply)
+        reply = videos.stub(row) if videos.mark(row) else emoji.strip(hide(row.reply))
         row.text, row.reply = hide(row.text)[:600], reply[:300]
     setting = Setting.load()
     called = setting.title_in(room)

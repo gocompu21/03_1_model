@@ -302,7 +302,7 @@ def _answers(question):
 
 def _ask(state, question):
     where = f" · {state.position + 1}/{len(state.question_ids)}" if len(state.question_ids) > 1 else ""
-    lines = [f"[{question.exam.round_number}회 {question.number}번 · {question.subject.name}{where}]", plain(question.content), ""]
+    lines = [f"📝 [{question.exam.round_number}회 {question.number}번 · {question.subject.name}{where}]", plain(question.content), ""]
     lines += [f"{n}. {plain(getattr(question, f'choice{n}'))}" for n in CHOICES]
     return "\n".join([*lines, "", "몇 번일까요?"])
 
@@ -323,7 +323,7 @@ def _grade(state, question, chosen):
     if chosen and answers:
         right = set(chosen) <= set(answers)
         picked = ", ".join(f"{n}번" for n in chosen)
-        lines[0] = ("맞았습니다. " if right else f"{picked}은 정답이 아닙니다. ") + lines[0]
+        lines[0] = ("✅ 맞았습니다. " if right else f"{picked}은 정답이 아닙니다. ") + lines[0]
     show = [n for n in chosen if n not in answers] + (answers if len(answers) < 5 else chosen)
     return _with_notes(state, question, lines[0], show, answers, NOTES_HINT)
 
@@ -369,7 +369,7 @@ def _list(state):
     start = state.position
     ids = state.question_ids[start:start + LIST_SIZE]
     rows = {q.pk: q for q in _questions().filter(pk__in=ids)}
-    lines = [f"{state.label or '기출'} 문제 {len(state.question_ids)}개 가운데 {start + 1}~{start + len(ids)}번째입니다."]
+    lines = [f"📌 {state.label or '기출'} 문제 {len(state.question_ids)}개 가운데 {start + 1}~{start + len(ids)}번째입니다."]
     for pk in ids:
         if pk in rows:
             q = rows[pk]

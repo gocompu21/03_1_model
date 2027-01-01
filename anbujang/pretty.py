@@ -9,6 +9,8 @@ import re
 from django.utils.html import escape
 from django.utils.safestring import mark_safe
 
+from . import emoji
+
 MAX_MARKS = 8  # 한 글에서 색을 줄 곳. 많으면 오히려 읽기 어렵다
 
 TIME = (
@@ -65,7 +67,7 @@ def dress(text, answer=False):
         following = lines[i + 1].strip() if i + 1 < len(lines) else ""
         if not line.strip():
             out.append('<div class="gap">\n</div>')
-        elif answer and _is_heading(line, following):
+        elif answer and _is_heading(line, following, first=not i or not lines[i - 1].strip()):
             out.append(f'<div class="head">{escape(line)}</div>')
         elif m := ITEM.match(line):
             lead, sign, space = (m[1], m[2], m[3]) if m[2] else (m[4], m[5], "")
@@ -77,20 +79,28 @@ def dress(text, answer=False):
     return mark_safe("".join(out))
 
 
-def _is_heading(line, following):
-    """'1. 솔나방'처럼 바로 아래에 내용이 딸린 짧은 줄, '방제:'처럼 쌍점으로 끝나는 줄, '[방제]'."""
-    line = line.strip()
-    if len(line) > 32:
+def _is_heading(line, following, first=False):
+    """'1. 솔나방'처럼 바로 아래에 내용이 딸린 짧은 줄, '방제:'처럼 쌍점으로 끝나는 줄, '[방제]'.
+
+    묶음의 첫 줄(first)이 '🧴 방제'처럼 이모지로 시작하는 짧은 이름이어도 소제목이다.
+    """
+    sign = emoji.LEAD.match(line)
+    line = (line[sign.end():] if sign else line).strip()
+    if not line or len(line) > 32:
         return False
+    if sign and first and following and not LABEL.match(line) and not line.endswith((".", "?", "!", "요", "다")):
+        return True
     if re.match(r"\d{1,2}[.)]\s", line):
         return bool(following) and not re.match(r"\d{1,2}[.)]\s", following) and not line.endswith((".", "?", "요", "다"))
     return line.endswith((":", "：")) and len(line) > 1 and line[0] not in "-•·*" or bool(re.fullmatch(r"\[[^\]]{1,28}\]|#{1,4} .{1,28}", line))
 
 
 def _line(line, marker, answer):
-    m = LABEL.match(line.lstrip())
+    sign = emoji.LEAD.match(line)
+    lead = sign.end() if sign else len(line) - len(line.lstrip())
+    m = LABEL.match(line[lead:])
     if m and (answer or NOTICE_LABEL.match(m[1])):
-        end = len(line) - len(line.lstrip()) + m.end()
+        end = lead + m.end()
         return f'<b class="label">{escape(line[:end])}</b>{marker(line[end:])}'
     return marker(line)
 
