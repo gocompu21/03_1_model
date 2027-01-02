@@ -15,7 +15,7 @@ from django.utils import timezone
 from django.utils.html import strip_tags
 
 from . import pretty, usage, videos
-from .models import Message, Photo, Room, Setting
+from .models import Message, Outbound, Photo, Room, Setting
 from .rooms import rename
 
 PANEL = "/dashboard/anbujang/"
@@ -438,6 +438,114 @@ class PanelPageTests(TestCase):
             for _ in range(2):
                 self.assertEqual(self.client.get(f"{PANEL}video/vid00000009/").json(), {"title": ""})
             asked.assert_called_once()
+
+    def send(self, text="모임은 세 시입니다", status="sent", room=None, at=None, **kw):
+        """대표님 지시로 방에 보낸 글. 시키신 방은 그 글을 보낸 방과 다르다."""
+        desk, _ = Room.objects.get_or_create(name="시키는 방")
+        m = self.add("보내 줘", room=desk)
+        return Outbound.objects.create(**{
+            "owner_room": desk, "ordered_by": m, "confirmed_by": m, "target": room or self.room, "target_name": "방",
+            "text": text, "status": status, "confirmed_at": at or timezone.now(), **kw,
+        })
+
+    def test_room_with_only_sent_talk(self):
+        """받은 글이 없어도 보낸 글이 보인다. 승낙하지 않으신 글은 보이지 않는다."""
+        for room in (self.room, self.group):
+            url = f"{PANEL}room/{room.pk}/"
+            for status in ("choosing", "draft", "cancelled"):
+                self.send("보이면 안 되는 글", status, room, confirmed_at=None, confirmed_by=None)
+            self.assertContains(self.client.get(url), "아직 대화가 없습니다")
+            self.assertEqual(self.client.get(url + "days/").json()["days"], [])
+            row = self.send("처음 <b>뵙겠습니다</b>", room=room)
+            for query in ("", "?show=all", "?show=answered", f"?day={timezone.localdate()}"):
+                r = self.client.get(url + query)
+                with self.subTest(room=room, query=query):
+                    self.assertEqual([(x["side"], x["who"], x["first"], x["clock"], x["note"]) for x in r.context["rows"]],
+                                     [("left", "안부장", True, True, "대표님 지시")])
+                    self.assertContains(r, "처음 &lt;b&gt;뵙겠습니다&lt;/b&gt;", 1)
+                    self.assertContains(r, f'class="line left first bot" data-row="o{row.pk}a"')
+                    for text in ("아직 대화가 없습니다", "보이면 안 되는 글", '<div class="bubble wait', '<p class="more"'):
+                        self.assertNotContains(r, text)
+            for show in ("all", "answered"):
+                self.assertEqual(self.client.get(f"{url}days/?show={show}").json()["days"], [timezone.localdate().isoformat()])
+
+    def test_unsent_talk_never_looks_sent(self):
+        now, url = timezone.now(), f"{PANEL}room/{self.room.pk}/"
+        for status, ago, want in (
+            ("failed", 0, "<strong>보내지 못함</strong>"), ("unknown", 0, "<strong>나갔는지 모름</strong>"), ("handed", 0, "보내는 중"),
+            ("handed", 10, "<strong>나갔는지 모름</strong>"),  # 결과가 끝내 오지 않은 글
+        ):
+            row = self.send("이것 보세요 https://youtu.be/vid00000001", status, at=now - timedelta(minutes=ago))
+            r = self.client.get(url)
+            with self.subTest(status, ago=ago):
+                self.assertContains(r, '<div class="bubble wait">')
+                self.assertContains(r, f'<span class="source">{want}</span>')
+                self.assertNotContains(r, "ytimg")  # 카드까지 있으면 나간 글처럼 보인다
+            row.delete()
+        self.send("이것 보세요 https://youtu.be/vid00000001")
+        self.send("https://youtu.be/vid00000002", at=now + timedelta(minutes=1))
+        r = self.client.get(url)
+        self.assertEqual([(x["part"], x["note"]) for x in r.context["rows"]], [("a", "대표님 지시"), ("av", ""), ("av", "대표님 지시")])
+        keys = re.findall(r'data-row="(o[^"]+)"', r.content.decode())
+        self.assertEqual(len(set(keys)), 3)  # 겹치면 이어 붙일 때 빠진다
+        self.assertNotContains(r, '<div class="bubble wait')
+
+    def test_sent_talk_stands_in_time(self):
+        """받은 글, 답, 보낸 글이 시각 차례로. 같은 분의 안부장 글은 한 묶음이다."""
+        start = timezone.now().replace(second=0, microsecond=0) - timedelta(hours=1)
+        for room in (self.room, self.group):
+            first, last = self.add("물음", reply="답", room=room), self.add("고맙습니다", "logged", room=room)
+            Message.objects.filter(pk=first.pk).update(sent_at=start, received_at=start, replied_at=start + timedelta(seconds=5))
+            Message.objects.filter(pk=last.pk).update(sent_at=start + timedelta(minutes=5))
+            self.send("알림", room=room, at=start + timedelta(seconds=30))
+            self.send("다른 방 글", room=Room.objects.create(name=f"{room} 옆방"), at=start)
+            rows = self.client.get(f"{PANEL}room/{room.pk}/").context["rows"]
+            self.assertEqual([x["key"] for x in rows], [f"{first.pk}", f"{first.pk}a", f"o{Outbound.objects.get(text='알림', target=room).pk}a", f"{last.pk}"])
+            self.assertEqual([(x["first"], x["clock"]) for x in rows], [(True, True), (True, False), (False, True), (True, True)])
+
+    def test_sent_talk_is_never_lost_or_doubled(self):
+        """이어 가져올 때 보낸 글이 어느 경계에 걸려도, 같은 때의 글이 여럿이어도 한 번씩만 나온다."""
+        noon = timezone.localtime().replace(hour=12, minute=0, second=0, microsecond=0) - timedelta(days=5)
+        for room in (self.room, self.group):
+            want = []
+            for i, kind in enumerate("oommmoomoomo"):  # 셋씩 같은 때. 같은 때면 받은 글이 먼저다
+                at = noon + timedelta(days=i // 3)
+                if kind == "o":
+                    m = self.send(f"{i}", room=room, at=at)
+                else:
+                    m = self.add(f"{i}", "logged" if i == 3 else "done", room=room)
+                    Message.objects.filter(pk=m.pk).update(sent_at=at, received_at=at)
+                want.append((i // 3, kind == "o", f"{i}"))
+            want = [text for *_, text in sorted(want, key=lambda x: (x[0], x[1], int(x[2])))]
+            for size in (1, 2, 4, 5, 11, 12):
+                with self.subTest(room=room, size=size), patch("anbujang.panel.ROOM_TALKS", size):
+                    for show, texts in (("all", want), ("answered", [t for t in want if t != "3"])):
+                        self.assertEqual(self.scroll(room, "older", f"?show={show}"), texts)
+                        self.assertEqual(self.scroll(room, "newer", f"?show={show}&day=2020-01-01"), texts)
+                        day = (noon + timedelta(days=1)).date().isoformat()
+                        after = self.scroll(room, "newer", f"?show={show}&day={day}")
+                        self.assertEqual(after, [t for t in texts if int(t) > 2])
+                        page = self.client.get(f"{PANEL}room/{room.pk}/?show={show}&day={day}").context
+                        self.assertTrue(page["older"])
+                        self.assertEqual(self.scroll(room, "older", f"?show={show}&before={page['first']}") + after, texts)
+            days = self.client.get(f"{PANEL}room/{room.pk}/days/").json()["days"]
+            self.assertEqual(days, [(noon + timedelta(days=n)).date().isoformat() for n in range(4)])
+        draft = self.send("초안", "draft", confirmed_at=None, confirmed_by=None)
+        for query in ("before=o0", "after=o", "before=oo1", "after=o" + "9" * 40, f"before=o{draft.pk}"):
+            self.assertEqual(self.client.get(f"{PANEL}room/{self.room.pk}/?{query}").status_code, 404, query)
+
+    def scroll(self, room, side, query):
+        """화면처럼 단추의 주소를 따라 한쪽 끝까지 가져온 글"""
+        got = []
+        while True:
+            r = self.client.get(f"{PANEL}room/{room.pk}/{query}")
+            texts = [m.text for m in r.context["talks"]]
+            got = texts + got if side == "older" else got + texts
+            more = re.search(rf'data-{side} role="status"><a class="b" href="[^"]*(\?[^"]*)"', r.content.decode())
+            self.assertEqual(bool(more), r.context[side])
+            if not more:
+                return got
+            query = unescape(more[1])
 
     def test_photo_list_is_in_settings(self):
         r = self.client.get(f"{PANEL}photos/")

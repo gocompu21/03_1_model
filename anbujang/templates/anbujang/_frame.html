@@ -233,6 +233,8 @@
         .save { display: inline-flex; align-items: center; min-height: 44px; }
         .time { flex: none; max-width: 100%; font-size: 10.5px; line-height: 13px; color: var(--chat-sub); }
         .time a { display: inline-block; padding: 8px 3px 1px; color: inherit; text-decoration: none; }
+        .ordered b { display: block; margin: 0 3px -6px; font-weight: 400; }  /* 시각 위에 얹어 말풍선 옆에 남게 */
+        .ordered b:has(+ [hidden]) { margin-bottom: 1px; }
         .time a:hover { text-decoration: underline; }
         .day { margin: 13px 0; text-align: center; font-size: 12px; line-height: 28px; color: #191919; }
         .day span, .day button { display: inline-block; padding: 0 11px; border: 0; border-radius: 14px; background: #a4b9c9; font: inherit; color: inherit; }

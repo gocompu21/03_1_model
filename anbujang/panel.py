@@ -25,7 +25,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
-from . import digest, gemini, library, memory, photos, pretty, rooms as known_rooms, title, usage, videos, views
+from . import digest, gemini, library, memory, outbound, photos, pretty, rooms as known_rooms, title, usage, videos, views
 from .models import LINK_DAYS, Digest, Memory, Message, Outbound, Photo, Room, Setting, Summary
 
 PAGE_SIZE = 20
@@ -164,7 +164,7 @@ def _light(page):
 
 
 def _chat(talks, owner_room, single=False):
-    """대화창의 말풍선들. talks 는 한 쪽의 글이고, 오래된 것부터 늘어놓는다.
+    """대화창의 말풍선들. talks 는 한 쪽의 글(대표님 지시로 보낸 글도)이고, 오래된 것부터 늘어놓는다.
 
     답은 답한 때의 자리에 놓인다. 늦게 온 글에 한 답이 그 뒤에 쓴 글보다 아래에 있을 수 있다.
 
@@ -172,29 +172,34 @@ def _chat(talks, owner_room, single=False):
     오른쪽이고, 대표님 방을 정하지 않았거나 이름이 다르면 왼쪽에 이름과 함께 둔다.
     """
     owner = title.Title(title.names_of(owner_room))
-    shots = _photos_of(talks)
+    shots = _photos_of([m for m in talks if isinstance(m, Message)])
     rows = []
 
-    def add(m, side, who, at, part="", note="", text=None, last=True):
+    def add(m, side, who, at, part="", note="", text=None, last=True, unsent=""):
         # part: 받은 글 "", 함께 온 사진 "p", 안부장 답 "a"(나눠 보냈으면 "a", "a1", "a2"…), 그 글의 영상 카드는 뒤에 "v"
-        is_reply = part.startswith("a")
+        # unsent: 대표님 지시로 보냈지만 카톡에 나갔다고 확인하지 못한 글의 상태
+        is_reply, ordered = part.startswith("a"), isinstance(m, Outbound)
         text = m.text if text is None else text
         rows.append({
-            "m": m, "side": side, "who": who, "at": timezone.localtime(at), "part": part, "is_reply": is_reply, "note": note,
+            "m": m, "key": f"{_cursor(m)}{part}", "ordered": ordered, "unsent": unsent,
+            "side": side, "who": who, "at": timezone.localtime(at), "part": part, "is_reply": is_reply, "note": note,
             "html": pretty.dress(text, answer=is_reply), "last": last, "card": None,
-            "kind": pretty.kind(m.text) if m.room.is_group and not part else "",
+            "kind": pretty.kind(m.text) if not part and m.room.is_group else "",
             "photos": shots[m.pk] if part == "p" else [],
             "shape": photos.shape(shots[m.pk][0]) if part == "p" and len(shots[m.pk]) == 1 else None,
             "under_photo": not part and bool(shots[m.pk]),
         })
-        card = None if single or part == "p" else _card(text)
+        card = None if single or part == "p" or unsent else _card(text)
         if card:
             # 카톡처럼 글 아래에 따로. 글 하나에 카드 하나이고, 주소만 온 글이면 글 없이 카드만
-            only = not is_reply and text.strip() == card["url"]
+            only = (ordered or not is_reply) and text.strip() == card["url"]
             words = rows.pop() if only else rows[-1]
-            rows.append({**words, "part": part + "v", "card": card, "kind": "", "note": note if only else "", "under_photo": False})
+            rows.append({**words, "key": words["key"] + "v", "part": part + "v", "card": card, "kind": "", "note": note if only else "", "under_photo": False})
 
-    for m in sorted(talks, key=lambda m: (m.talk_at, m.pk)):
+    for m in sorted(talks, key=_place):
+        if isinstance(m, Outbound):
+            add(m, "left", "안부장", m.talk_at, part="a", note="대표님 지시", unsent=_unsent(m))
+            continue
         mine = not m.room.is_group or owner.is_mine(m.sender)
         quiet = m.is_silent or (single and m.status not in ANSWERED)
         side, note = "right" if mine else "left", m.status_text if quiet else ""
@@ -225,6 +230,14 @@ def _chat(talks, owner_room, single=False):
             before["clock"] = False
         before = row
     return rows
+
+
+def _unsent(row):
+    """대표님 지시로 보낸 글이 카톡에 나갔다고 확인하지 못했으면 그 상태. 나갔으면 빈 글자."""
+    status = row.status
+    if status == Outbound.Status.HANDED and row.confirmed_at < timezone.now() - outbound.REPORT_WITHIN:
+        status = Outbound.Status.UNKNOWN  # 기록은 대표님이 다음 글을 쓰실 때 고쳐진다(outbound.take_unknown)
+    return {Outbound.Status.SENT: "", Outbound.Status.HANDED: "보내는 중"}.get(status, Outbound.Status(status).label)
 
 
 def _card(text):
@@ -278,36 +291,65 @@ def _messages():
     ).order_by("-talk_at", "-pk")
 
 
-def _window(talks, params):
-    """대화창에 보일 글 한 묶음과 그 앞뒤에 글이 더 있는지.
+def _ordered():
+    """대표님 지시로 보낸 글. 승낙하신 것만이고, 자리는 바뀌지 않게 승낙하신 때로 정한다."""
+    return Outbound.objects.exclude(confirmed_at=None).annotate(talk_at=F("confirmed_at")).order_by("-talk_at", "-pk")
 
-    before·after: 이 글(pk)보다 앞선·뒤의 글. day: 그날 첫 글부터. 없으면 맨 끝의 글.
+
+def _cursor(m):
+    """대화창에서 글을 가리키는 이름. 받은 글은 pk, 대표님 지시로 보낸 글은 앞에 o 를 붙인다."""
+    return f"o{m.pk}" if isinstance(m, Outbound) else str(m.pk)
+
+
+def _place(m):
+    """대화창의 차례. 같은 때면 받은 글이 먼저다."""
+    return m.talk_at, isinstance(m, Outbound), m.pk
+
+
+def _past(rows, here, way):
+    """rows 가운데 here 보다 앞선(lt)·뒤의(gt) 글. 차례는 _place 와 같다."""
+    here_sent, rows_sent = isinstance(here, Outbound), rows.model is Outbound
+    found = Q(**{f"talk_at__{way}": here.talk_at})
+    if here_sent == rows_sent:
+        found |= Q(talk_at=here.talk_at, **{f"pk__{way}": here.pk})
+    elif here_sent == (way == "lt"):
+        found |= Q(talk_at=here.talk_at)
+    return rows.filter(found)
+
+
+def _window(talks, params):
+    """대화창에 보일 글 한 묶음과 그 앞뒤에 글이 더 있는지. talks: _room_talks 가 준 두 갈래의 글.
+
+    before·after: 이 글(_cursor)보다 앞선·뒤의 글. day: 그날 첫 글부터. 없으면 맨 끝의 글.
     쪽 번호는 새 글이 오면 밀리므로 글을 기준으로 잇는다. 그사이 글은 읽지 않는다.
     """
-    def one_more(rows):
-        rows = list(rows[:ROOM_TALKS + 1])
+    def one_more(parts, upward=False):
+        # 갈래마다 한 묶음씩 읽어 차례대로 섞으면 그 앞의 한 묶음은 빠짐이 없다
+        rows = [m for part in parts for m in (part.reverse() if upward else part)[:ROOM_TALKS + 1]]
+        rows.sort(key=_place, reverse=not upward)
         return rows[:ROOM_TALKS], len(rows) > ROOM_TALKS
 
-    upward = talks.order_by("talk_at", "pk")
     for side in ("before", "after"):
         if side not in params:
             continue
-        # 답한 글만 보더라도 기준 글은 그사이 상태가 바뀌었을 수 있어 _messages 에서 찾는다
+        # 답한 글만 보더라도 기준 글은 그사이 상태가 바뀌었을 수 있어 모든 글에서 찾는다
         pk = params[side]
-        here = _messages().filter(pk=pk).first() if pk.isdecimal() and len(pk) < 19 else None
+        rows, pk = (_ordered(), pk[1:]) if pk.startswith("o") else (_messages(), pk)
+        here = rows.filter(pk=pk).first() if pk.isdecimal() and len(pk) < 19 else None
         if here is None:
             raise Http404
         if side == "before":
-            rows, more = one_more(talks.filter(Q(talk_at__lt=here.talk_at) | Q(talk_at=here.talk_at, pk__lt=here.pk)))
+            rows, more = one_more([_past(part, here, "lt") for part in talks])
             return {"talks": rows[::-1], "older": more, "newer": True}
-        rows, more = one_more(upward.filter(Q(talk_at__gt=here.talk_at) | Q(talk_at=here.talk_at, pk__gt=here.pk)))
+        rows, more = one_more([_past(part, here, "gt") for part in talks], upward=True)
         return {"talks": rows, "older": True, "newer": more}
     try:
         day = date.fromisoformat(params.get("day", ""))
         start = timezone.make_aware(datetime(day.year, day.month, day.day))
-        rows, more = one_more(upward.filter(talk_at__gte=start))
+        rows, more = one_more([part.filter(talk_at__gte=start) for part in talks], upward=True)
         if rows:
-            return {"talks": rows, "older": talks.filter(talk_at__lt=start).exists(), "newer": more, "day": day}
+            older = any(part.filter(talk_at__lt=start).exists() for part in talks)
+            return {"talks": rows, "older": older, "newer": more, "day": day}
     except (ValueError, OverflowError):
         pass
     rows, more = one_more(talks)
@@ -315,10 +357,10 @@ def _window(talks, params):
 
 
 def _room_talks(request, room):
-    """그 방의 글. 고른 것이 '답한 글'이면 답한 글만."""
+    """그 방의 글 두 갈래: 받은 글(고른 것이 '답한 글'이면 답한 글만), 대표님 지시로 그 방에 보낸 글."""
     talks = _messages().filter(room=room)
     show_all = request.GET.get("show") != "answered"
-    return (talks if show_all else talks.filter(status__in=ANSWERED)), show_all
+    return [talks if show_all else talks.filter(status__in=ANSWERED), _ordered().filter(target=room)], show_all
 
 
 @login_required
@@ -327,7 +369,10 @@ def _room_talks(request, room):
 def days(request, pk):
     """달력을 열 때 부른다. 대화가 있는 날(한국 날짜)과 오늘."""
     talks, _ = _room_talks(request, get_object_or_404(Room, pk=pk))
-    found = talks.order_by().annotate(day=TruncDate("talk_at")).values_list("day", flat=True).distinct()
+    found = {
+        d for part in talks
+        for d in part.order_by().annotate(day=TruncDate("talk_at")).values_list("day", flat=True).distinct()
+    }
     return JsonResponse({"days": sorted(d.isoformat() for d in found), "today": timezone.localdate().isoformat()})
 
 
@@ -354,6 +399,8 @@ def index(request, pk=None):
     mode = room.mode if room else OFF
     talks, show_all = _room_talks(request, room)
     window = _window(talks, request.GET) if room else {"talks": []}
+    if window["talks"]:
+        window.update(first=_cursor(window["talks"][0]), last=_cursor(window["talks"][-1]))
     return render(request, "anbujang/rooms.html", {
         **frame,
         "room": room,
