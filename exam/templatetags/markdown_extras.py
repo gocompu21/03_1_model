@@ -253,8 +253,9 @@ def _note_photos(value):
     items = "".join(
         '<span class="note-item" style="%sfont-size:0.82rem;line-height:1.4;">'
         '<img loading="lazy" src="%squestions/choice_notes/%s" alt="" '
-        'onclick="(window.openLightbox||window.openModal||window.open)(this.src)" '
-        'style="display:block;height:110px;width:auto;border-radius:6px;cursor:zoom-in;">'
+        'onclick="(window.openLightbox||window.openModal||window.open)(this.src,this)" '
+        'style="display:block;height:110px;width:auto;max-width:100%%;object-fit:contain;'
+        'object-position:left bottom;border-radius:6px;cursor:zoom-in;">'
         '<span class="note-cap" style="%s">%s%s</span></span>'
         % (
             box,
@@ -274,7 +275,7 @@ def _note_photos(value):
         '<span class="note-diagram" style="display:flex;flex-wrap:wrap;align-items:flex-start;'
         'gap:4px 10px;margin:4px 0 6px;font-size:0.82rem;line-height:1.4;">'
         '<img loading="lazy" src="%squestions/choice_notes/%s" alt="" '
-        'onclick="(window.openLightbox||window.openModal||window.open)(this.src)" '
+        'onclick="(window.openLightbox||window.openModal||window.open)(this.src,this)" '
         'style="display:block;width:%spx;max-width:100%%;height:auto;box-sizing:border-box;'
         'border:1px solid #e3e3e3;border-radius:6px;cursor:zoom-in;">'
         '<span class="note-cap" style="flex:1 1 90px;min-width:0;">%s</span></span>'
