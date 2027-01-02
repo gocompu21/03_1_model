@@ -243,7 +243,7 @@ def _run(message_id):
 
 def summarize(message_id):
     """최근 20번보다 앞의 대화를 전 요약에 보태 다시 요약한다."""
-    from . import videos  # videos 가 memory 를 쓴다
+    from . import videos, watch  # 둘 다 memory 를 쓴다
 
     room = Message.objects.select_related("room").get(pk=message_id).room
     summary = Summary.objects.get_or_create(room=room)[0]
@@ -261,7 +261,7 @@ def summarize(message_id):
     rows = _talks(room).filter(pk__gt=summary.until).order_by("pk")
     old = list(rows[: min(rows.count() - KEEP, MAX_TURNS)])
     for row in old:
-        reply = videos.stub(row) if videos.mark(row) else emoji.strip(hide(row.reply))
+        reply = watch.stub(row) if watch.mark(row) else videos.stub(row) if videos.mark(row) else emoji.strip(hide(row.reply))
         row.text, row.reply = hide(row.text)[:600], reply[:300]
     setting = Setting.load()
     called = setting.title_in(room)

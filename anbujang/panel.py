@@ -25,7 +25,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
-from . import digest, gemini, library, memory, outbound, photos, pretty, rooms as known_rooms, title, usage, videos, views
+from . import digest, gemini, library, memory, outbound, photos, pretty, rooms as known_rooms, title, usage, videos, views, watch
 from .models import LINK_DAYS, Digest, Memory, Message, Outbound, Photo, Room, Setting, Summary
 
 PAGE_SIZE = 20
@@ -523,6 +523,8 @@ def settings_page(request, part=None):
             title_elsewhere=title.ELSEWHERE,
             max_notes=memory.MAX_NOTES,
             video_count=videos.COUNT,
+            watch_minutes=watch.MAX_MINUTES,
+            watch_seconds=watch.DONE_BY,
             max_text=views.MAX_TEXT_LENGTH,
             max_reply=gemini.MAX_REPLY_LENGTH,
             model=settings.ANBUJANG_MODEL,
@@ -550,6 +552,7 @@ def help_page(request, part=None):
         group_links=settings.ANBUJANG_GROUP_PHOTO_LINKS,
         quiz_rooms=settings.ANBUJANG_QUIZ_ROOMS,
         history_turns=memory.KEEP,
+        watch_minutes=watch.MAX_MINUTES,
         around_max=memory.AROUND,
     ))
 

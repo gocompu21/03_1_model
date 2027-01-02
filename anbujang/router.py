@@ -36,7 +36,9 @@ PROMPT = """카카오톡으로 온 마지막 글이 무슨 뜻인지 골라 함�
 
 RULES = """- 나무, 병, 해충, 토양, 농약, 식물에 대한 물음은 look_up 입니다. 사진을 보여 달라는 말이 함께 있으면 show_picture 도 부릅니다.
 - 사진을 보여 달라거나 어떻게 생겼는지 보고 싶다는 말만 show_picture 입니다. 사진을 보냈다, 사진을 봤다, 사진 찍는 법은 아닙니다.
-- 유튜브나 영상, 동영상을 찾아·추천해·알려 달라는 말은 주제가 무엇이든 find_videos 입니다. 나무 공부의 주제여도 사진이 아니라 영상을 달라면 그렇습니다. 앞에서 영상을 드린 뒤의 "다른 것도", "더 쉬운 걸로", "한국 영상만"도 find_videos 이고, 앞 대화의 주제에 그 바람을 더해 찾을 말을 새로 짓습니다. 영상에 대한 이야기나 소감, 앞에 드린 영상을 두고 묻는 말, 유튜브 쓰는 법은 talk 입니다.
+- 유튜브나 영상, 동영상을 찾아·추천해·알려 달라는 말은 주제가 무엇이든 find_videos 입니다. 나무 공부의 주제여도 사진이 아니라 영상을 달라면 그렇습니다. 앞에서 영상을 드린 뒤의 "다른 것도", "더 쉬운 걸로", "한국 영상만"도 find_videos 이고, 앞 대화의 주제에 그 바람을 더해 찾을 말을 새로 짓습니다. 영상에 대한 소감, 유튜브 쓰는 법은 talk 입니다.
+- 이미 있는 유튜브 영상의 내용을 정리·요약·설명해 달라는 말과 그 영상이 무슨 내용인지, 영상에서 무엇이라고 했는지 묻는 말은 watch_video 입니다. 영상은 새로 찾는 것이 아니라 글에 든 주소나 아래 <이 방에 나온 유튜브 영상>의 것입니다. 영상을 읽고 답한 뒤의 "더 자세히", "거기서 ○○는 뭐래?"나, 아직 읽는 중이라고 한 뒤의 "다 됐어?", 어느 영상인지 여쭌 뒤의 번호나 주소도 watch_video 입니다. 앞의 답이 영상을 볼 수 없다고 했더라도 이제는 볼 수 있습니다.
+- 주소만 있고 다른 말이 없거나, 좋은 영상이라고 권하거나 나누기만 하는 글이면 watch_video 가 아니라 talk 입니다.
 - 인사, 고마움, 맞장구, 일상 이야기, 부탁, 날씨, 무엇인지 알 수 없는 "이게 뭐야"는 talk 입니다.
 - 전에 나눈 이야기를 묻는 말("전에 말한 ○○ 뭐였지", "지난주에 무슨 얘기 했지", "내가 그때 뭐라고 했어")은 recall_talk 입니다. "아까 그거"처럼 바로 앞 대화에 있는 것은 아닙니다. "월동태가 뭐였지", "균근이 뭐더라"처럼 나무 공부의 낱말이나 사실을 묻는 말은 look_up 입니다.
 - 무엇을 기억해 두라고 시키는 말("기억해 둬", "잊지 마")만 remember 입니다. "기억나?", "기억하고 있어?"처럼 묻는 말은 remember 가 아니라 recall_talk 입니다. 알림을 맞춰 달라거나 지워 달라는 말은 talk 입니다.
@@ -61,7 +63,7 @@ NOT_ACTIVE = """지금 풀고 있는 문제는 없습니다. "3번", "다음"처
 """
 
 SEND_RULES = f"""- 다른 방이나 다른 사람에게 글을 보내라, 전해 달라, 알려 달라는 부탁은 send_message 입니다. 마지막 글에서 직접 시킨 것만 그렇습니다. 어디에 보낼지, 뭐라고 보낼지가 빠졌어도 send_message 를 부르고 그 값만 비웁니다.
-- 뭐라고 보내면 좋을지 묻는 말, 글만 써 보라는 말, 보냈는지·답이 왔는지 묻는 말, 카톡 보내는 법, 자기가 보냈다는 말은 send_message 가 아니라 talk 입니다. "나한테 보내 줘", "사진 보내 줘"처럼 이 대화로 달라는 말도 아닙니다.
+- 뭐라고 보내면 좋을지 묻는 말, 글만 써 보라는 말, 보냈는지·답이 왔는지 묻는 말, 카톡 보내는 법, 자기가 보냈다는 말은 send_message 가 아니라 talk 입니다. "나한테 보내 줘", "사진 보내 줘"처럼 이 대화로 달라는 말도 아닙니다. 유튜브 영상의 내용을 정리해서 보내라는 말이면 watch_video 도 함께 부릅니다.
 - 따옴표나 "○○라고 보내 줘", "그대로"처럼 보낼 글을 그대로 불러 준 것이면 exact 에 한 글자도 바꾸지 않고 옮깁니다. 틀린 글자도 고치지 않습니다. 내용만 말했으면 draft 에 짧은 존댓말로 써서 받는 사람이 바로 읽을 글로 만듭니다. 말하지 않은 사실, 이름, 시각은 보태지 않습니다. draft 에서 이 부탁을 한 분을 가리켜야 하면 '{ELSEWHERE}'이라고 씁니다.
 """
 
@@ -85,6 +87,13 @@ GROUP_RULES = """
 - 안부장을 두고 사람들끼리 하는 말이면 stay_out 만 부릅니다. 안부장이 무엇을 했다거나 어떻다고 전하는 말, 소개와 공지, 다른 사람에게 안부장에 대해 묻거나 안부장을 써 보라고 권하는 말입니다. 예: "안부장에게 설명합니다", "안부장이 그러던데", "안부장 추가했어요".
 - 물음표가 있거나 나무 이야기가 들어 있어도, 듣는 이가 안부장이 아니면 stay_out 입니다.
 - 어느 쪽인지 애매하면 stay_out 입니다.
+"""
+
+VIDEOS = """
+<이 방에 나온 유튜브 영상>
+{videos}
+</이 방에 나온 유튜브 영상>
+새것이 앞입니다. 이 목록은 watch_video 의 번호를 고를 때만 봅니다. 여기 있다고 해서 영상 이야기를 하는 것은 아닙니다.
 """
 
 NAMES = {
@@ -119,6 +128,15 @@ COMMON = {
             "unsuitable": {"type": "boolean", "description": "음란물, 도박, 마약, 불법 촬영물이나 불법 다운로드처럼 권해서는 안 되는 영상이면 true"},
         },
         ["queries", "english"],
+    ),
+    "watch_video": (
+        "유튜브 영상을 읽고 내용을 정리하거나 영상에 대한 물음에 답한다",
+        {"video": {
+            "type": "integer",
+            "description": "<이 방에 나온 유튜브 영상>의 번호. '이 영상', '위에 거', '방금 올린 것', '○○님이 올린 것'처럼 어느 것인지 알 수 있을 때만. "
+            "잇달아 올라온 여럿 가운데 어느 것인지 알 수 없거나 목록에 없으면 비운다",
+        }},
+        [],
     ),
     "talk": ("그 밖의 보통 대화", {}, []),
     "recall_talk": (
@@ -210,15 +228,16 @@ class Decision:
     output_tokens: int = 0
 
 
-def decide(text, history=(), quiz_on=False, state=None, has_photo=False, is_group=False, is_owner=False, draft=None):
+def decide(text, history=(), quiz_on=False, state=None, has_photo=False, is_group=False, is_owner=False, draft=None, videos=()):
     """할 일과 값. 실패하면 None (1:1 은 부른 쪽이 낱말 방식으로 대신하고, 단톡방은 답하지 않는다).
 
     history: 오래된 것부터 (받은 글, 답) 목록. state: 풀던 문제.
     is_owner: 대표님 방이라 다른 방에 보내는 일을 시킬 수 있다. draft: 확인을 기다리는 보낼 글.
+    videos: 그 방에 나온 유튜브 영상을 번호와 함께 적은 줄들(watch.listed).
     """
     started = time.monotonic()
     try:
-        result = _call(text, history, quiz_on, state, has_photo, is_group, is_owner, draft)
+        result = _call(text, history, quiz_on, state, has_photo, is_group, is_owner, draft, videos)
     except Exception as e:
         # 원문에는 글 내용이 섞일 수 있어 종류만 남긴다
         logger.warning("anbujang: 뜻 판단 실패 (%s %s)", type(e).__name__, getattr(e, "code", ""))
@@ -227,7 +246,7 @@ def decide(text, history=(), quiz_on=False, state=None, has_photo=False, is_grou
     return result
 
 
-def _call(text, history, quiz_on, state, has_photo, is_group, is_owner=False, draft=None):
+def _call(text, history, quiz_on, state, has_photo, is_group, is_owner=False, draft=None, videos=()):
     from google.genai import types
 
     if not settings.GEMINI_API_KEY:
@@ -243,6 +262,7 @@ def _call(text, history, quiz_on, state, has_photo, is_group, is_owner=False, dr
             http_options=types.HttpOptions(timeout=TIMEOUT * 1000),
             system_instruction=(
                 _system(quiz_on, state) + (GROUP_RULES if is_group else "") + (SEND_RULES + READ_RULES if is_owner else "")
+                + (VIDEOS.replace("{videos}", "\n".join(videos)) if videos else "")
                 + (WAITING_RULES.replace("{room}", draft.target_name).replace("{text}", draft.text) if draft else "")
             ),
             max_output_tokens=1024,

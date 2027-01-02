@@ -16,6 +16,7 @@ import json
 import logging
 import re
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import wraps
 from datetime import datetime, timedelta, timezone as dt_timezone
@@ -28,7 +29,7 @@ from django.utils.crypto import constant_time_compare
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 
-from . import digest as digests, emoji, gemini, library, memory, outbound, photos, pictures, quiz, reading, rooms as known_rooms, router, title, usage, videos
+from . import digest as digests, emoji, gemini, library, memory, outbound, photos, pictures, quiz, reading, rooms as known_rooms, router, title, usage, videos, watch
 from .models import Memory, Message, Outbound, Photo, PhotoLink, QuizState, Room, Setting
 
 try:
@@ -549,6 +550,7 @@ class Extra:
     state: QuizState | None = None  # 풀던 문제의 새 상태
     note: str = ""  # 기억해 둘 말
     keep_draft: bool = False  # 보낼 글의 확인을 계속 기다린다
+    later: Callable | None = None  # 답을 저장한 뒤에 할 일
 
 
 def _faults():
@@ -576,6 +578,8 @@ def _answer(message, jpeg=None):
     message.elapsed_ms = int((time.monotonic() - started) * 1000)
     message.timings["faults"] = _faults() - faults
     _save_result(message, extra)
+    if extra.later:
+        extra.later()
     if message.status == Message.Status.FAILED:
         logger.warning(
             "anbujang: 답 만들기 실패 id=%s code=%s", message.pk, message.error_code
@@ -593,6 +597,8 @@ def _quiz_shortcut(room, setting, text):
         return None  # 단톡방 글은 짧아도 안부장에게 한 말인지 먼저 본다
     if setting.is_owner(room) and reading.picked(room, text):
         return None  # 어느 방의 글을 볼지 여쭌 것의 대답이다
+    if watch.picked(room, text):
+        return None  # 어느 영상인지 여쭌 것의 대답이다
     state = quiz.active(room)
     short = state and quiz.shortcut(text)
     return (state, *short) if short else None
@@ -664,6 +670,12 @@ def _compose(message, jpeg, started, setting, draft=None):
     said = memory.said(message, heard)
     earlier = memory.turns(message)
     previous = earlier[-1].text if earlier else ""
+    shown = watch.listed(message, heard)
+    number = None if jpeg else watch.picked(room, text)
+    if number:
+        return _watch(message, shown.ids.index(shown.choices[number - 1]) + 1, shown, heard, earlier, started)
+    if shown.asked and not room.is_group and not jpeg and watch.only_address(text):
+        return _watch(message, None, shown, heard, earlier, started)  # 어느 영상인지 여쭌 것에 주소로 답하셨다
     history = [
         (f"({memory.when(m.received_at)}) {memory.said(m, heard)}" + ("\n(사진을 함께 보냄)" if m.photo_id else ""),
          called.own(m.reply, polite=is_owner))
@@ -673,10 +685,10 @@ def _compose(message, jpeg, started, setting, draft=None):
     state = quiz.active(room) if quiz_on else None
     asked_at = time.monotonic()
     # 다른 방에서 읽어 온 글은 할 일을 고르는 데 넣지 않는다. 그 안의 말이 지시가 되지 않게
-    # 유튜브 제목도 남이 쓴 글이라 넣지 않는다
-    before = [(asked, reading.stub(m) if is_owner and reading.mark(m) else videos.stub(m) if videos.mark(m) else reply) for m, (asked, reply) in zip(earlier, history)]
+    # 유튜브 제목과 영상을 정리한 글도 남이 한 말이라 넣지 않는다
+    before = [(asked, reading.stub(m) if is_owner and reading.mark(m) else watch.stub(m) if watch.mark(m) else videos.stub(m) if videos.mark(m) else reply) for m, (asked, reply) in zip(earlier, history)]
     decision = router.decide(said, before, quiz_on, state, has_photo=jpeg is not None,
-                             is_group=room.is_group, is_owner=is_owner, draft=draft)
+                             is_group=room.is_group, is_owner=is_owner, draft=draft, videos=shown.lines)
     message.timings["router"] = _ms(asked_at)  # 실패해 기다리기만 한 시간도 든다
     calls = decision.calls if decision else {}
     if room.is_group and (decision is None or "stay_out" in calls):
@@ -685,6 +697,15 @@ def _compose(message, jpeg, started, setting, draft=None):
         else:
             message.model_name = settings.ANBUJANG_ROUTER_MODEL
         raise NotCalled("" if decision else "router_failed")
+
+    if "watch_video" in calls and watch.only_address(text) and not shown.asked:
+        calls.pop("watch_video")  # 주소만 올린 글에는 값을 들여 읽지 않는다
+    if "watch_video" in calls:
+        _count_tokens(message, decision)
+        return _watch(message, calls["watch_video"].get("video"), shown, heard, earlier, started, sending=is_owner and "send_message" in calls)
+    if decision is None and not draft and watch.ASKED.search(text):
+        message.reply = watch.FAILED  # 읽지 않고 읽은 것처럼 답하지 않게
+        return Extra()
 
     if is_owner:
         if "read_room" in calls:
@@ -808,6 +829,17 @@ def _read_room(message, todo, asked, earlier, started, sending=False):
         message.input_tokens = (message.input_tokens or 0) + (made.input_tokens or 0)
         message.output_tokens = (message.output_tokens or 0) + (made.output_tokens or 0)
     return Extra()
+
+
+def _watch(message, number, shown, heard, earlier, started, sending=False):
+    """유튜브 영상을 읽고 답한다. sending: 정리해서 보내라는 말도 함께 하셨다."""
+    job, later = watch.start(message, number, shown, heard, earlier, started)
+    if sending:
+        message.reply += f"\n\n{reading.LATER_SEND}"
+    if job:
+        message.input_tokens = (message.input_tokens or 0) + job.input_tokens
+        message.output_tokens = (message.output_tokens or 0) + job.output_tokens
+    return Extra(later=later)
 
 
 def _send_calls(message, calls, decision, draft, jpeg, earlier):

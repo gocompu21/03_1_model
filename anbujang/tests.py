@@ -39,7 +39,7 @@ def setUpModule():
 
     단톡방은 실패하면 답하지 않으므로, 부른 말로 보고 앞 낱말 방식과 같은 일을 고른 것으로 친다.
     """
-    def fake(text, history=(), quiz_on=False, state=None, has_photo=False, is_group=False, is_owner=False, draft=None):
+    def fake(text, history=(), quiz_on=False, state=None, has_photo=False, is_group=False, is_owner=False, draft=None, videos=()):
         if not is_group:
             return None
         names = [{"names": [n]} for n in ("솔나방", "송충이") if n in text or (history and n in history[-1][0])]
@@ -2001,7 +2001,7 @@ class RouterTests(TestCase):
     def test_only_allowed_functions(self):
         d = self.decide([("find_questions", {}), ("talk", {})], "안녕")
         self.assertEqual((d.calls, d.input_tokens, d.output_tokens), ({"talk": {}}, 5, 2))
-        self.assertEqual(self.names, {"look_up", "show_picture", "find_videos", "talk", "recall_talk", "remember"})
+        self.assertEqual(self.names, {"look_up", "show_picture", "find_videos", "watch_video", "talk", "recall_talk", "remember"})
         self.assertNotIn("find_questions", self.config.system_instruction)
         self.assertIsNone(self.decide([("find_questions", {})], "기출"))
         self.decide([("talk", {})], "안녕", quiz_on=True)
