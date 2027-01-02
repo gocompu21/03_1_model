@@ -1074,7 +1074,7 @@
 
                     {% if result.question.image %}
                     <div class="q-image">
-                        <img loading="lazy" src="{{ result.question.image.url }}" onclick="openImageModal(this.src)">
+                        <img loading="lazy" src="{{ result.question.image.url }}" onclick="openLightbox(this.src)">
                     </div>
                     {% endif %}
 
@@ -1125,7 +1125,7 @@
 
                     {% if result.question.infographic_image %}
                     <div class="infographic-container">
-                        <img loading="lazy" src="{{ result.question.infographic_image.url }}" onclick="openImageModal(this.src)">
+                        <img loading="lazy" src="{{ result.question.infographic_image.url }}" onclick="openLightbox(this.src)">
                     </div>
                     {% endif %}
                 </div>
@@ -1201,14 +1201,6 @@
         <i class="fas fa-arrow-up"></i>
     </button>
 
-    <!-- Image Modal -->
-    <div id="imageModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); z-index: 1000; justify-content: center; align-items: center;" onclick="closeImageModal()">
-        <img id="modalImage" style="max-width: 95%; max-height: 95%; object-fit: contain;">
-        <button style="position: absolute; top: 20px; right: 20px; background: none; border: none; color: white; font-size: 2rem; cursor: pointer;" onclick="closeImageModal()">
-            <i class="fas fa-times"></i>
-        </button>
-    </div>
-
     <script>
         const mainContent = document.getElementById('main-content');
 
@@ -1250,25 +1242,6 @@
             container.querySelectorAll('.exp-content').forEach(c => c.style.display = 'none');
             container.querySelector('.' + type + '-content').style.display = 'block';
         }
-
-        function openImageModal(src) {
-            const modal = document.getElementById('imageModal');
-            const modalImg = document.getElementById('modalImage');
-            modalImg.src = src;
-            modal.style.display = 'flex';
-            document.body.style.overflow = 'hidden';
-        }
-
-        function closeImageModal() {
-            document.getElementById('imageModal').style.display = 'none';
-            document.body.style.overflow = '';
-        }
-
-        document.addEventListener('keydown', function(e) {
-            if (e.key === 'Escape') {
-                closeImageModal();
-            }
-        });
 
         // Async AI Analysis Loading
         {% if not has_ai_analysis %}

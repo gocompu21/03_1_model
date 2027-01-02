@@ -424,35 +424,6 @@
             margin: 0 4px;
         }
 
-        /* 사진 확대 (라이트박스) */
-        .lightbox {
-            position: fixed;
-            inset: 0;
-            background: rgba(0,0,0,0.92);
-            display: none;
-            align-items: center;
-            justify-content: center;
-            z-index: 100;
-            overflow: hidden;
-        }
-        .lightbox.open { display: flex; }
-        .lightbox-img {
-            max-width: 100%;
-            max-height: 100%;
-            touch-action: none;
-            will-change: transform;
-            transform-origin: center center;
-        }
-        .lightbox-img.animating { transition: transform 0.25s ease-out; }
-        .lightbox-close {
-            position: absolute;
-            top: 16px; right: 20px;
-            color: #fff;
-            font-size: 1.7rem;
-            background: none;
-            border: none;
-            cursor: pointer;
-        }
     </style>
 </head>
 <body>
@@ -559,10 +530,7 @@
         </div>
     </div>
 
-    <div class="lightbox" id="lightbox">
-        <button class="lightbox-close" id="lightboxClose" type="button">&times;</button>
-        <img class="lightbox-img" id="lightboxImg" src="" alt="확대 사진">
-    </div>
+{% include 'includes/lightbox.html' %}
 
 <script>
 const CARDS = {{ cards_json|safe }};
@@ -808,123 +776,13 @@ document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') closeList();
         return;
     }
-    if (lightbox.classList.contains('open')) return;
+    if (document.getElementById('lightboxOverlay').classList.contains('active')) return;
     if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'Enter') { e.preventDefault(); goNext(); }
     if (e.key === 'ArrowLeft') { e.preventDefault(); goPrev(); }
 });
 
-/* ---- 사진 확대 ---- */
-const lightbox = document.getElementById('lightbox');
-const lightboxImg = document.getElementById('lightboxImg');
-let scale = 1, posX = 0, posY = 0;
-let startDistance = 0, startScale = 1;
-let isPinching = false, isPanning = false;
-let panStartX = 0, panStartY = 0;
-let lastTap = 0;
-
-function applyTransform() {
-    lightboxImg.style.transform = `scale(${scale}) translate(${posX}px, ${posY}px)`;
-}
-function resetZoom() {
-    scale = 1; posX = 0; posY = 0;
-    applyTransform();
-}
-function clampPan() {
-    const maxPan = (scale - 1) * 150;
-    posX = Math.min(Math.max(posX, -maxPan), maxPan);
-    posY = Math.min(Math.max(posY, -maxPan), maxPan);
-}
-
-photo.addEventListener('click', () => {
-    lightboxImg.src = photo.src;
-    resetZoom();
-    lightbox.classList.add('open');
-});
-function closeLightbox() { lightbox.classList.remove('open'); }
-document.getElementById('lightboxClose').addEventListener('click', closeLightbox);
-lightbox.addEventListener('click', (e) => { if (e.target === lightbox) closeLightbox(); });
-document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && lightbox.classList.contains('open')) closeLightbox();
-});
-
-lightboxImg.addEventListener('touchstart', (e) => {
-    if (e.touches.length === 2) {
-        isPinching = true; isPanning = false;
-        startDistance = Math.hypot(
-            e.touches[0].clientX - e.touches[1].clientX,
-            e.touches[0].clientY - e.touches[1].clientY
-        );
-        startScale = scale;
-    } else if (e.touches.length === 1) {
-        const now = Date.now();
-        if (now - lastTap < 300) {
-            lightboxImg.classList.add('animating');
-            if (scale > 1) { resetZoom(); } else { scale = 2.5; applyTransform(); }
-            setTimeout(() => lightboxImg.classList.remove('animating'), 260);
-            lastTap = 0;
-            return;
-        }
-        lastTap = now;
-        if (scale > 1) {
-            isPanning = true;
-            panStartX = e.touches[0].clientX - posX * scale;
-            panStartY = e.touches[0].clientY - posY * scale;
-        }
-    }
-}, { passive: false });
-
-lightboxImg.addEventListener('touchmove', (e) => {
-    if (isPinching && e.touches.length === 2) {
-        e.preventDefault();
-        const dist = Math.hypot(
-            e.touches[0].clientX - e.touches[1].clientX,
-            e.touches[0].clientY - e.touches[1].clientY
-        );
-        scale = Math.min(Math.max(startScale * (dist / startDistance), 1), 5);
-        clampPan();
-        applyTransform();
-    } else if (isPanning && e.touches.length === 1) {
-        e.preventDefault();
-        posX = (e.touches[0].clientX - panStartX) / scale;
-        posY = (e.touches[0].clientY - panStartY) / scale;
-        clampPan();
-        applyTransform();
-    }
-}, { passive: false });
-
-lightboxImg.addEventListener('touchend', (e) => {
-    if (e.touches.length === 0) { isPinching = false; isPanning = false; }
-});
-
-lightboxImg.addEventListener('wheel', (e) => {
-    e.preventDefault();
-    scale = Math.min(Math.max(scale - e.deltaY * 0.002, 1), 5);
-    clampPan();
-    applyTransform();
-}, { passive: false });
-
-let mouseDown = false, mouseStartX = 0, mouseStartY = 0;
-lightboxImg.addEventListener('mousedown', (e) => {
-    if (scale <= 1) return;
-    e.preventDefault();
-    mouseDown = true;
-    mouseStartX = e.clientX - posX * scale;
-    mouseStartY = e.clientY - posY * scale;
-});
-window.addEventListener('mousemove', (e) => {
-    if (!mouseDown) return;
-    posX = (e.clientX - mouseStartX) / scale;
-    posY = (e.clientY - mouseStartY) / scale;
-    clampPan();
-    applyTransform();
-});
-window.addEventListener('mouseup', () => { mouseDown = false; });
-lightboxImg.addEventListener('dblclick', (e) => {
-    e.preventDefault();
-    lightboxImg.classList.add('animating');
-    if (scale > 1) { resetZoom(); } else { scale = 2.5; applyTransform(); }
-    setTimeout(() => lightboxImg.classList.remove('animating'), 260);
-});
+/* ---- 사진 확대 (includes/lightbox.html) ---- */
+photo.addEventListener('click', () => openLightbox(photo.src));
 
 render();
 </script>

@@ -142,6 +142,7 @@
     const LB_DOUBLE_TAP_SCALE = 2.5;
 
     let lightboxHistoryPushed = false;
+    let lbBackPending = false;   // 창을 닫으며 우리가 부른 뒤로 가기
 
     // 한 번 누르면 닫고 두 번 누르면 더 크게 본다.
     // 두 번째 누름이 오는지 잠깐 기다렸다가 닫는다
@@ -195,17 +196,23 @@
         resetLightbox();
         if (lightboxHistoryPushed) {
             lightboxHistoryPushed = false;
+            lbBackPending = true;
             history.back();
         }
     }
 
-    // 모바일 뒤로가기 버튼 처리
+    // 모바일 뒤로가기 버튼 처리.
+    // 이 창이 쌓은 기록이 빠지는 것이므로 화면에 있는 다른 뒤로 가기 처리로는 넘기지 않는다
     window.addEventListener('popstate', function(e) {
-        if (lbOverlay.classList.contains('active')) {
+        if (lbBackPending) {
+            lbBackPending = false;
+            e.stopImmediatePropagation();
+        } else if (lbOverlay.classList.contains('active')) {
+            e.stopImmediatePropagation();
             lightboxHistoryPushed = false;
             closeLightbox();
         }
-    });
+    }, true);
 
     function resetLightbox() {
         lbScale = 1;

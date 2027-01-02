@@ -92,16 +92,6 @@
         .btn-submit { background: #b8860b; color: #fff; }
         .btn:disabled { opacity: 0.35; cursor: default; }
 
-        .lightbox {
-            position: fixed; inset: 0; background: rgba(0,0,0,0.92);
-            display: none; align-items: center; justify-content: center; z-index: 100;
-        }
-        .lightbox.open { display: flex; }
-        .lightbox img { max-width: 100%; max-height: 100%; }
-        .lightbox-close {
-            position: absolute; top: 16px; right: 20px; color: #fff;
-            font-size: 1.7rem; background: none; border: none; cursor: pointer;
-        }
     </style>
 </head>
 <body>
@@ -141,10 +131,7 @@
         </div>
     </div>
 
-    <div class="lightbox" id="lightbox">
-        <button class="lightbox-close" id="lightboxClose" type="button">&times;</button>
-        <img id="lightboxImg" src="" alt="확대">
-    </div>
+{% include 'includes/lightbox.html' %}
 
 <script>
 const QUESTIONS = {{ questions_json|safe }};
@@ -323,19 +310,8 @@ if (DEADLINE) {
     }, 1000);
 }
 
-/* ---- 사진 확대 ---- */
-const lightbox = document.getElementById('lightbox');
-const lightboxImg = document.getElementById('lightboxImg');
-photo.addEventListener('click', () => {
-    lightboxImg.src = photo.src;
-    lightbox.classList.add('open');
-});
-function closeLightbox() { lightbox.classList.remove('open'); }
-document.getElementById('lightboxClose').addEventListener('click', closeLightbox);
-lightbox.addEventListener('click', (e) => { if (e.target === lightbox) closeLightbox(); });
-document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeLightbox();
-});
+/* ---- 사진 확대 (includes/lightbox.html) ---- */
+photo.addEventListener('click', () => openLightbox(photo.src));
 
 /* 실수로 나가는 것을 막는다 */
 window.addEventListener('beforeunload', (e) => {
